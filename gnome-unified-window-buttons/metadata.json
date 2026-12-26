@@ -1,0 +1,9 @@
+{
+  "name": "Unified Window Buttons",
+  "uuid": "unified-window-buttons@tanzhenyu",
+  "description": "Choose installed apps to use symbolic window buttons with consistent spacing and circular hover feedback on Wayland.",
+  "settings-schema": "org.gnome.shell.extensions.unified-window-buttons",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "version": 2,
+  "url": "https://github.com/theonegis/gnome-extentions-aggregation/tree/main/gnome-unified-window-buttons"
+}

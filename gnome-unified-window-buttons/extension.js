@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {installedApps, Selection} from './apps.js';
+import {detect, SCAN_WIDTH, SCAN_HEIGHT, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+
+function eligible(win) {
+    if (!win || win.decorated !== false || win.get_window_type() !== Meta.WindowType.NORMAL ||
+        win.is_override_redirect() || win.get_transient_for() || win.skip_taskbar ||
+        win.is_fullscreen() || !win.can_close() || !win.can_minimize() || !win.can_maximize())
+        return false;
+    return true;
+}
+
+function maximized(win) {
+    return win.is_maximized?.() ?? (win.get_maximized() === Meta.MaximizeFlags.BOTH);
+}
+
+function cancel(id) {
+    if (id)
+        GLib.Source.remove(id);
+    return 0;
+}
+
+// The only data read is a small title-bar rectangle in the client's own
+// texture. No stage screenshot, cursor, files or persistent pixel caches.
+async function readControls(actor, win) {
+    const frame = win.get_frame_rect();
+    const buffer = win.get_buffer_rect();
+    const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    if (frame.width < 350 * themeScale || frame.height < 180 * themeScale ||
+        !buffer.width || !buffer.height || !actor.width)
+        return null;
+
+    const multi = actor.get_texture()?.get_texture();
+    if (!multi || multi.get_n_planes() !== 1)
+        return null;
+    const texture = multi.get_plane(0);
+    const sx = texture.get_width() / buffer.width;
+    const sy = texture.get_height() / buffer.height;
+    const scale = sx * themeScale;
+    if (scale < 0.7 || scale > 4 || Math.abs(sx - sy) > 0.05)
+        return null;
+    const end = Math.round((frame.x - buffer.x + frame.width) * sx);
+    const top = Math.round((frame.y - buffer.y) * sy);
+    const width = Math.ceil(SCAN_WIDTH * scale);
+    const height = Math.ceil(SCAN_HEIGHT * scale);
+    if (end < width || top < 0 || end > texture.get_width() ||
+        top + height > texture.get_height())
+        return null;
+
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    try {
+        const pixbuf = await Shell.Screenshot.composite_to_stream(
+            texture, end - width, top, width, height, 1, null, 0, 0, 1, stream);
+        const layout = detect(pixbuf, scale);
+        return layout ? {layout, sx, sy, scale, themeScale, end, top, buffer} : null;
+    } finally {
+        stream.close(null);
+    }
+}
+
+function activate(win, action) {
+    if (!eligible(win) || Main.overview.visible || Main.sessionMode.isLocked || Main.modalCount)
+        return;
+    if (action === 'close')
+        win.delete(global.get_current_time());
+    else if (action === 'minimize')
+        win.minimize();
+    else {
+        const method = maximized(win) ? 'unmaximize' : 'maximize';
+        // Mutter 49 dropped the direction argument.
+        if (win.is_maximized)
+            win[method]();
+        else
+            win[method](Meta.MaximizeFlags.BOTH);
+    }
+}
+
+class Buttons {
+    constructor(actor, win, sample) {
+        const {layout, sx, sy, scale, themeScale, end, top, buffer} = sample;
+        // On integer-scaled Wayland, Mutter applies an extra transform to
+        // every child of the window actor. XWayland normally uses identity.
+        const transform = actor.get_child_transform();
+        const px = actor.width / buffer.width / sx / transform.get_x_scale();
+        const py = actor.height / buffer.height / sy / transform.get_y_scale();
+        const unit = scale * px;
+        const {bg, width, height, inset} = layout;
+        const pitch = PITCH * unit;
+        const cover = Math.round(width * px);
+        this.root = new St.Widget({
+            name: 'unified-window-buttons',
+            reactive: true, clip_to_allocation: true,
+            x: Math.round((end - inset) * px) - cover, y: Math.round(top * py),
+            width: cover, height: Math.round(height * py),
+        });
+        // Paint inside the native border so rounded corners and dividers survive.
+        const margin = Math.round(4 * unit);
+        this.mask = new St.Widget({
+            reactive: false, x: margin, y: margin,
+            width: cover - margin * 2, height: this.root.height - margin * 2,
+        });
+        this.root.add_child(this.mask);
+        const size = Math.round(DIAMETER * unit);
+        this.items = ['minimize', maximized(win) ? 'restore' : 'maximize', 'close']
+            .map((action, i) => {
+                const button = new St.Button({
+                    accessible_name: action, reactive: true, track_hover: true,
+                    x: cover - Math.round((3 - i) * pitch), y: 0,
+                    width: Math.round(pitch), height: this.root.height,
+                });
+                const circle = new St.Bin({
+                    reactive: false, width: size, height: size,
+                    x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
+                    child: new St.Icon({
+                        reactive: false, icon_name: 'window-' + action + '-symbolic',
+                        x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
+                        icon_size: Math.max(1, Math.round(ICON_SIZE * unit / themeScale)),
+                    }),
+                });
+                button.set_child(circle);
+                const style = () => {
+                    const color = button.pressed ? this.colors.pressed :
+                        button.hover ? this.colors.hover : 'transparent';
+                    circle.style = 'border-radius: 999px; background-color: ' + color + ';';
+                };
+                button.connect('notify::hover', style);
+                button.connect('notify::pressed', style);
+                button.connect('clicked', () => activate(win, action));
+                this.root.add_child(button);
+                return {button, circle, style};
+            });
+        this.recolor(bg);
+        actor.add_child(this.root);
+        this.root.opacity = actor.get_first_child()?.opacity ?? 255;
+    }
+
+    recolor(bg) {
+        const colors = palette(bg);
+        if (colors.background === this.colors?.background)
+            return;
+        this.colors = colors;
+        this.mask.style = 'background-color: ' + colors.background + ';';
+        for (const {circle, style} of this.items) {
+            circle.get_child().style = 'color: ' + colors.icon + ';';
+            style();
+        }
+    }
+
+    get index() {
+        return this.items.findIndex(({button}) => button.hover);
+    }
+
+    destroy() {
+        this.root.destroy();
+    }
+}
+
+class WindowBinding {
+    constructor(actor, desktopId, removed) {
+        this.actor = actor;
+        this.desktopId = desktopId;
+        this.win = actor.meta_window;
+        this.removed = removed;
+        this.connections = [];
+        this.generation = 0;
+        this.timer = 0;
+        this.buttons = null;
+        this.watch(actor, 'destroy', () => this.destroy());
+        this.watch(this.win, 'unmanaged', () => this.destroy());
+        for (const signal of ['notify::decorated', 'notify::fullscreen',
+            'notify::maximized-horizontally', 'notify::maximized-vertically', 'size-changed'])
+            this.watch(this.win, signal, () => this.refresh());
+        this.watch(actor, 'notify::mapped', () => this.refresh());
+        this.watch(this.win, 'notify::appears-focused', () => this.refresh(false));
+        // A private app theme can change without a desktop setting change.
+        // Coalesce client repaints. Never run a continuous polling loop.
+        if (GObject.signal_lookup('damaged', Meta.WindowActor.$gtype)) {
+            this.watch(actor, 'damaged', () => {
+                if (!this.timer && !this.pending && this.actor.mapped)
+                    this.refresh(false, 1500);
+            });
+        }
+        this.refresh();
+    }
+
+    watch(obj, signal, callback) {
+        this.connections.push([obj, obj.connect(signal, callback)]);
+    }
+
+    clear() {
+        this.buttons?.destroy();
+        this.buttons = null;
+    }
+
+    refresh(clear = true, delay = 90) {
+        const generation = ++this.generation;
+        this.timer = cancel(this.timer);
+        const active = this.actor.mapped && eligible(this.win);
+        if (clear || !active)
+            this.clear();
+        if (!active)
+            return;
+
+        const schedule = (ms, attempt) => {
+            this.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+                this.timer = 0;
+                this.pending = generation;
+                readControls(this.actor, this.win).then(sample => {
+                    if (generation !== this.generation)
+                        return;
+                    if (!this.actor.mapped || !eligible(this.win)) {
+                        this.clear();
+                    } else if (sample) {
+                        const {layout, sx, sy, end, top, themeScale} = sample;
+                        const geometry = [sx, sy, end, top, themeScale, layout.width,
+                            layout.height, layout.inset, maximized(this.win)].join('/');
+                        if (this.buttons && this.geometry === geometry) {
+                            this.buttons.recolor(layout.bg);
+                        } else {
+                            this.clear();
+                            this.buttons = new Buttons(this.actor, this.win, sample);
+                            this.geometry = geometry;
+                        }
+                    } else if (attempt < 2 && delay < 1500) {
+                        schedule([300, 800][attempt], attempt + 1);
+                    } else {
+                        this.clear();
+                    }
+                }).catch(error => {
+                    if (generation === this.generation) {
+                        this.clear();
+                        console.warn('Unified Window Buttons: ' + error.message);
+                    }
+                }).finally(() => {
+                    if (this.pending === generation)
+                        this.pending = 0;
+                });
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        schedule(delay, 0);
+    }
+
+    destroy() {
+        if (!this.actor)
+            return;
+        this.generation++;
+        this.timer = cancel(this.timer);
+        for (const [obj, id] of this.connections)
+            obj.disconnect(id);
+        this.connections = [];
+        this.clear();
+        this.removed(this.actor);
+        this.actor = null;
+        this.win = null;
+    }
+}
+
+export default class UnifiedWindowButtons extends Extension {
+    enable() {
+        // Xorg sends events directly to clients even under reactive window
+        // children. Never draw a shifted button over a live native target.
+        if (Meta.is_wayland_compositor?.() === false)
+            return;
+        this._bindings = new Map();
+        this._settings = this.getSettings();
+        this._tracker = Shell.WindowTracker.get_default();
+        this._monitor = Gio.AppInfoMonitor.get();
+        const update = () => {
+            this._selection = new Selection(installedApps(), this._settings.get_strv('enabled-apps'));
+            this._syncWindows();
+        };
+        this._changed = this._settings.connect('changed::enabled-apps', update);
+        this._installed = this._monitor.connect('changed', update);
+        this._tracked = this._tracker.connect('tracked-windows-changed', () => this._syncWindows());
+        this._map = global.window_manager.connect('map', (_, actor) => this._sync(actor));
+        update();
+        this._context = St.ThemeContext.get_for_stage(global.stage);
+        this._theme = this._context.connect('notify::scale-factor', () => {
+            for (const binding of this._bindings.values())
+                binding.refresh();
+        });
+    }
+
+    _syncWindows() {
+        for (const actor of global.get_window_actors())
+            this._sync(actor);
+    }
+
+    _sync(actor) {
+        const win = actor.meta_window;
+        if (!win || win.get_window_type() !== Meta.WindowType.NORMAL || actor.is_destroyed())
+            return;
+        const app = this._tracker.get_window_app(win);
+        const desktopId = this._selection.match(app?.get_id(), [
+            win.get_gtk_application_id(), win.get_wm_class(), win.get_wm_class_instance(),
+        ]);
+        const binding = this._bindings.get(actor);
+        if (binding?.desktopId === desktopId)
+            return;
+        binding?.destroy();
+        if (desktopId) {
+            this._bindings.set(actor, new WindowBinding(actor, desktopId,
+                a => this._bindings.delete(a)));
+        }
+    }
+
+    disable() {
+        if (!this._bindings)
+            return;
+        this._settings.disconnect(this._changed);
+        this._monitor.disconnect(this._installed);
+        this._tracker.disconnect(this._tracked);
+        global.window_manager.disconnect(this._map);
+        this._context.disconnect(this._theme);
+        for (const binding of this._bindings.values())
+            binding.destroy();
+        this._bindings = null;
+        this._selection = null;
+        this._settings = null;
+        this._monitor = null;
+        this._tracker = null;
+        this._context = null;
+    }
+}

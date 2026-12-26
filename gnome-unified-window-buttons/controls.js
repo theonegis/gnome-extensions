@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// All selection is done before sampling. This detector only uses geometry.
+// Limit readback to the top-right corner, including room for right padding.
+export const SCAN_WIDTH = 192;
+export const SCAN_HEIGHT = 60;
+
+function background(pixels, stride, channels, width, scale) {
+    const samples = [[], [], []];
+    for (let y = 8; y <= 20; y += 4) {
+        const row = Math.round(y * scale) * stride;
+        for (let dx = 6; dx < 96; dx += 3) {
+            const i = row + (width - Math.round(dx * scale)) * channels;
+            for (let c = 0; c < 3; c++)
+                samples[c].push(pixels[i + c]);
+        }
+    }
+    return samples.map(a => a.sort((a, b) => a - b)[Math.floor(a.length / 2)]);
+}
+
+// Project a horizontal band onto the x axis. Group disconnected strokes
+// (e.g. two overlapping restore boxes) without grouping adjacent buttons.
+function rightmostGlyphs(ink, width, top, bottom, margin) {
+    const glyphs = [];
+    let glyph = null;
+    for (let x = width - margin - 1; x >= 0; x--) {
+        let first = bottom, last = top - 1, count = 0;
+        for (let y = top; y < bottom; y++) {
+            if (ink[y * width + x]) {
+                first = Math.min(first, y);
+                last = y;
+                count++;
+            }
+        }
+        if (count) {
+            if (!glyph)
+                glyph = {right: x, top: first, bottom: last, count: 0};
+            glyph.left = x;
+            glyph.top = Math.min(first, glyph.top);
+            glyph.bottom = Math.max(last, glyph.bottom);
+            glyph.count += count;
+        } else if (glyph) {
+            const {left, right, top: t, bottom: b} = glyph;
+            glyphs.unshift({...glyph, w: right - left + 1, h: b - t + 1,
+                x: (left + right + 1) / 2, y: (t + b + 1) / 2});
+            if (glyphs.length === 3)
+                return glyphs;
+            glyph = null;
+        }
+    }
+    return null;
+}
+
+function isCross(g, ink, width) {
+    let diagonal = 0, reverse = 0, other = 0;
+    for (let y = g.top; y <= g.bottom; y++) {
+        for (let x = g.left; x <= g.right; x++) {
+            if (!ink[y * width + x])
+                continue;
+            const dx = (x - g.left) / (g.w - 1);
+            const dy = (y - g.top) / (g.h - 1);
+            const a = Math.abs(dx - dy) < 0.22;
+            const b = Math.abs(dx + dy - 1) < 0.22;
+            if (a)
+                diagonal++;
+            if (b)
+                reverse++;
+            if (!a && !b)
+                other++;
+        }
+    }
+    return Math.min(diagonal, reverse) >= g.w * 0.75 && other <= g.count * 0.2 &&
+        ink[Math.floor(g.y) * width + Math.floor(g.x)];
+}
+
+function measure(glyphs, ink, width, scale) {
+    const [line, box, cross] = glyphs;
+    const pitch = (cross.x - line.x) / 2;
+    const cy = (box.y + cross.y) / 2;
+    if (pitch < 28 * scale || pitch > 54 * scale ||
+        Math.abs(box.x - line.x - pitch) > 2 * scale ||
+        Math.abs(box.y - cross.y) > 2 * scale || Math.abs(line.y - cy) > 7 * scale ||
+        cy < 11.5 * scale || cy > 30 * scale)
+        return null;
+
+    if (glyphs.some(g => g.w < 5 * scale || g.w > 17 * scale) ||
+        line.h > 3 * scale || line.w < 2.5 * line.h ||
+        [box, cross].some(g => g.h < 5 * scale || g.h > 17 * scale ||
+            Math.abs(g.w - g.h) > 4 * scale))
+        return null;
+    if (box.count < box.w + box.h || box.count > box.w * box.h * 0.78 ||
+        isCross(box, ink, width) || !isCross(cross, ink, width))
+        return null;
+
+    // Preserve the client's right margin. One rectangle owns both the
+    // original glyphs and the replacement hit targets, at the measured y.
+    const inset = Math.max(0, Math.round(width - cross.x - pitch / 2));
+    const cover = Math.max(Math.round(3 * PITCH * scale),
+        width - inset - Math.round(line.x - pitch / 2));
+    if (inset > 32 * scale || width - inset - cover < 0 ||
+        width - cross.x < 10 * scale)
+        return null;
+    return {inset, width: cover, height: Math.round(2 * cy)};
+}
+
+export function detect(pixbuf, scale) {
+    const {width, height, rowstride, n_channels: channels} = pixbuf;
+    if (!Number.isFinite(scale) || scale < 0.7 || scale > 4 ||
+        width < 3 * PITCH * scale || height < 22 * scale)
+        return null;
+    const pixels = pixbuf.get_pixels();
+    const bg = background(pixels, rowstride, channels, width, scale);
+    const ink = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0, i = y * rowstride; x < width; x++, i += channels) {
+            const delta = Math.max(Math.abs(pixels[i] - bg[0]),
+                Math.abs(pixels[i + 1] - bg[1]), Math.abs(pixels[i + 2] - bg[2]));
+            ink[y * width + x] = (channels === 4 && pixels[i + 3] < 220) ? 2 : Number(delta > 35);
+        }
+    }
+
+    // Slide the band down so toolbars below a short title bar cannot
+    // contaminate every estimate. Never accept a clipped glyph.
+    for (let y = 12; y <= 32; y += 4) {
+        const top = Math.round((y - 9) * scale);
+        const bottom = Math.min(height, Math.round((y + 9) * scale));
+        const glyphs = rightmostGlyphs(ink, width, top, bottom, Math.round(3 * scale));
+        if (!glyphs || glyphs.some(g => g.top === top || g.bottom === bottom - 1))
+            continue;
+        const layout = measure(glyphs, ink, width, scale);
+        if (!layout || layout.height > height)
+            continue;
+        // Already styled GTK controls often have a circular plate even
+        // when idle. A single solid mask cannot preserve that background.
+        for (const [a, b] of [[glyphs[0], glyphs[1]], [glyphs[1], glyphs[2]]]) {
+            const row = Math.floor(layout.height / 2) * rowstride;
+            const gap = row + Math.floor((a.x + b.x) / 2) * channels;
+            const rim = row + Math.floor(b.x - 10 * scale) * channels;
+            const dy = (Math.floor(layout.height / 2) - Math.round(4 * scale)) * rowstride;
+            // A flat cover would also leave a visible seam on a gradient.
+            if (bg.some((_, c) => Math.abs(pixels[gap + c] - pixels[rim + c]) > 9 ||
+                Math.abs(pixels[gap - dy + c] - pixels[gap + dy + c]) > 4))
+                return null;
+        }
+        const left = width - layout.inset - layout.width;
+        const margin = Math.round(4 * scale);
+        if (glyphs.some(g => g.left < left + margin || g.right >= width - layout.inset - margin ||
+            g.top < margin || g.bottom >= layout.height - margin))
+            return null;
+        for (let row = margin; row < layout.height - margin; row++) {
+            for (let x = left + margin; x < width - layout.inset - margin; x++) {
+                // Reject transparency, adjacent menus and partial matches.
+                const value = ink[row * width + x];
+                if (value && (value === 2 || !glyphs.some(g =>
+                    x >= g.left && x <= g.right && row >= g.top && row <= g.bottom)))
+                    return null;
+            }
+        }
+        return {...layout, bg};
+    }
+    return null;
+}
+
+// Zorin GTK 3 default-decoration, in logical pixels, from the right edge.
+export const PITCH = 32;
+export const DIAMETER = 24;
+export const ICON_SIZE = 16;
+
+export function palette(bg) {
+    const light = bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114 > 142;
+    const fg = light ? '0,0,0' : '255,255,255';
+    return {
+        background: 'rgb(' + bg.join(',') + ')',
+        icon: 'rgba(' + fg + ',0.86)',
+        hover: 'rgba(' + fg + ',0.125)',
+        pressed: 'rgba(' + fg + ',0.20)',
+    };
+}
