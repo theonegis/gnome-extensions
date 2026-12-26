@@ -9,7 +9,7 @@ function check(condition, message) {
         throw new Error(message);
 }
 
-function strip({pitch, barHeight, inset}, scale, {missing, solid, extra, wrong, gradient} = {}) {
+function strip({pitch, barHeight, inset}, scale, {missing, solid, extra, wrong, gradient, plates = 0} = {}) {
     const width = Math.ceil(SCAN_WIDTH * scale);
     const height = Math.ceil(SCAN_HEIGHT * scale);
     const rowstride = width * 4 + 8;
@@ -35,6 +35,16 @@ function strip({pitch, barHeight, inset}, scale, {missing, solid, extra, wrong, 
         if (i === missing)
             continue;
         const x = width - Math.round(((2.5 - i) * pitch + inset) * scale);
+        if (i < plates) {
+            for (let dy = -12 * scale; dy <= 12 * scale; dy++) {
+                for (let dx = -12 * scale; dx <= 12 * scale; dx++) {
+                    if (Math.hypot(dx, dy) <= 12 * scale) {
+                        const k = (y + dy) * rowstride + (x + dx) * 4;
+                        pixels.fill(235, k, k + 3);
+                    }
+                }
+            }
+        }
         for (let d = -r; d <= r; d++) {
             if (i === 0) {
                 mark(x + d, y);
@@ -99,4 +109,18 @@ check(!detector.read(sample(spec), 1), 'Stale layout after scaling');
 check(detector.read(sample(spec), 2), 'Did not recover after scaling');
 check(!detector.read(sample(spec, {extra: true}), 2), 'Missed a new overlay');
 check(detector.read(sample({...spec, inset: 20}), 2)?.inset === 40, 'Stale right edge');
+
+for (const scale of [1, 2]) {
+    const spec = {pitch: 36, barHeight: 34, inset: 0};
+    const sample = strip(spec, scale, {plates: 3});
+    check(!detect(sample, scale), 'Protect full-height GTK controls');
+    sample.height = 35 * scale;
+    const result = detect(sample, scale);
+    check(result?.bg.join() === '255,255,255', 'Sample the gap between circular plates');
+    for (const invalid of [{plates: 2}, {plates: 3, extra: true}, {plates: 3, gradient: true}]) {
+        const unsafe = strip(spec, scale, invalid);
+        unsafe.height = sample.height;
+        check(!detect(unsafe, scale), 'Unsafe short title surface');
+    }
+}
 print('Button detection, contrast and app selection passed');

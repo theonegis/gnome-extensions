@@ -130,15 +130,32 @@ export function detect(pixbuf, scale) {
         const layout = measure(glyphs, ink, width, scale);
         if (!layout || layout.height > height)
             continue;
-        // Already styled GTK controls often have a circular plate even
-        // when idle. A single solid mask cannot preserve that background.
+        // A short, separate title surface may have three permanent circular
+        // backgrounds. Sample the gaps instead of the median (often a plate).
+        const cy = Math.floor(layout.height / 2);
+        const rgb = (x, y) => {
+            const i = Math.floor(y) * rowstride + Math.floor(x) * channels;
+            return [pixels[i], pixels[i + 1], pixels[i + 2]];
+        };
+        const gapColor = rgb((glyphs[0].x + glyphs[1].x) / 2, cy);
+        const differs = (color, tolerance) =>
+            color.some((v, c) => Math.abs(v - gapColor[c]) > tolerance);
+        const radius = Math.round(10 * scale);
+        const plates = height < Math.round(SCAN_HEIGHT * scale) &&
+            Math.abs(height - layout.height) <= 2 * scale &&
+            cy >= 16 * scale && width - glyphs[2].x >= 16 * scale &&
+            glyphs.every(g => [-radius, radius].every(dx =>
+                differs(rgb(g.x + dx, cy), 9) &&
+                !differs(rgb(g.x + dx, cy - radius), 4) &&
+                !differs(rgb(g.x + dx, cy + radius), 4)));
         for (const [a, b] of [[glyphs[0], glyphs[1]], [glyphs[1], glyphs[2]]]) {
             const row = Math.floor(layout.height / 2) * rowstride;
             const gap = row + Math.floor((a.x + b.x) / 2) * channels;
             const rim = row + Math.floor(b.x - 10 * scale) * channels;
             const dy = (Math.floor(layout.height / 2) - Math.round(4 * scale)) * rowstride;
             // A flat cover would also leave a visible seam on a gradient.
-            if (bg.some((_, c) => Math.abs(pixels[gap + c] - pixels[rim + c]) > 9 ||
+            if (bg.some((_, c) => (plates ? Math.abs(pixels[gap + c] - gapColor[c]) > 4 :
+                Math.abs(pixels[gap + c] - pixels[rim + c]) > 9) ||
                 Math.abs(pixels[gap - dy + c] - pixels[gap + dy + c]) > 4))
                 return null;
         }
@@ -156,7 +173,7 @@ export function detect(pixbuf, scale) {
                     return null;
             }
         }
-        return {...layout, bg};
+        return {...layout, bg: plates ? gapColor : bg};
     }
     return null;
 }

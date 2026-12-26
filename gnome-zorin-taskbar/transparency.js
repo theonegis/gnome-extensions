@@ -21,6 +21,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf'
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
 import St from 'gi://St'
+import { Mica } from './mica.js'
 
 import * as Proximity from './proximity.js'
 import * as Utils from './utils.js'
@@ -36,6 +37,7 @@ export const DynamicTransparency = class {
     this.currentBackgroundColor = 0
 
     this._initialPanelStyle = dtpPanel.panel.get_style()
+    this._mica = new Mica(dtpPanel)
 
     this._signalsHandler = new Utils.GlobalSignalsHandler()
     this._bindSignals()
@@ -46,6 +48,7 @@ export const DynamicTransparency = class {
 
   destroy() {
     this._signalsHandler.destroy()
+    this._mica.destroy()
     this._proximityManager.removeWatch(this._proximityWatchId)
 
     this._dtpPanel.panel.set_style(this._initialPanelStyle)
@@ -189,11 +192,8 @@ export const DynamicTransparency = class {
       this.alpha,
     )
 
-    let transition = 'transition-duration: 300ms;'
-
-    this._dtpPanel.set_style(
-      'background-color: ' + this.currentBackgroundColor + transition,
-    )
+    this._dtpPanel.set_style('background-color: transparent;')
+    this._mica.update(this.backgroundColorRgb, this.alpha)
   }
 
   _setBorder() {

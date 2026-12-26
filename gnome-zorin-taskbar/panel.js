@@ -1095,6 +1095,7 @@ export const Panel = GObject.registerClass(
       }
 
       this.set_allocation(box)
+      this.dynamicTransparency?._mica?.area.allocate(panelAlloc)
       this.panel.allocate(panelAlloc)
 
       // apply padding to panel's children, after panel allocation

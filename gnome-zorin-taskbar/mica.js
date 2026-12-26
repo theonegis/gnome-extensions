@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import Cairo from 'cairo'
+import Gio from 'gi://Gio'
+import GdkPixbuf from 'gi://GdkPixbuf'
+import St from 'gi://St'
+import * as Main from 'resource:///org/gnome/shell/ui/main.js'
+
+// Decode only a thumbnail, off the shell thread. Never sample windows or
+// capture the desktop. Reuse the thumbnail on resize and theme changes.
+async function thumbnail(file, cancel) {
+  const stream = await new Promise((resolve, reject) => {
+    file.read_async(0, cancel, (source, result) => {
+      try {
+        resolve(source.read_finish(result))
+      } catch (error) {
+        reject(error)
+      }
+    })
+  })
+  try {
+    return await new Promise((resolve, reject) => {
+      GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(
+        stream, 128, 128, true, cancel, (_, result) => {
+          try {
+            resolve(GdkPixbuf.Pixbuf.new_from_stream_finish(result))
+          } catch (error) {
+            reject(error)
+          }
+        })
+    })
+  } finally {
+    stream.close(null)
+  }
+}
+
+// Project wallpaper coordinates through GNOME's centre crop and average
+// over broad overlapping regions. A long, soft colour band keeps text clear.
+function sample(image, monitor, geom, style) {
+  const {width, height, rowstride, n_channels: channels} = image
+  const pixels = image.get_pixels()
+  const ratio = style === 'zoom'
+    ? Math.max(monitor.width / width, monitor.height / height)
+    : Math.min(monitor.width / width, monitor.height / height)
+  const w = style === 'stretched' ? monitor.width : width * ratio
+  const h = style === 'stretched' ? monitor.height : height * ratio
+  const clamp = (v, max) => Math.max(0, Math.min(max - 1, Math.floor(v)))
+  const {x, y, w: pw, h: ph, vertical} = geom
+  return Array.from({length: 17}, (_, i) => {
+    const cx = x + pw * (vertical ? 0.5 : i / 16) - monitor.x
+    const cy = y + ph * (vertical ? i / 16 : 0.5) - monitor.y
+    const rgb = [0, 0, 0]
+    let total = 0
+    for (let j = -5; j <= 5; j++) {
+      for (let k = -5; k <= 5; k++) {
+        const dx = (cx + j * monitor.width / 40 - monitor.width / 2) / w
+        const dy = (cy + k * monitor.height / 40 - monitor.height / 2) / h
+        const pos = clamp((0.5 + dy) * height, height) * rowstride +
+          clamp((0.5 + dx) * width, width) * channels
+        const weight = (6 - Math.abs(j)) * (6 - Math.abs(k))
+        for (let c = 0; c < 3; c++) rgb[c] += pixels[pos + c] * weight
+        total += weight
+      }
+    }
+    return rgb.map(v => v / total)
+  })
+}
+
+export class Mica {
+  constructor(panel) {
+    this.panel = panel
+    this.area = new St.DrawingArea({
+      name: 'taskbar-mica', reactive: false, x_expand: true, y_expand: true,
+    })
+    panel.insert_child_at_index(this.area, 0)
+    this.area.connect('repaint', () => this.paint())
+    this.bg = new Gio.Settings({schema_id: 'org.gnome.desktop.background'})
+    this.ui = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})
+    const reload = () => this.load()
+    this.bg.connectObject('changed', reload, this.area)
+    this.ui.connectObject('changed::color-scheme', reload, this.area)
+    // The Shell also notices file replacements at an unchanged URI.
+    const manager = Main.layoutManager._bgManagers?.[panel.monitor.index]
+    manager?.connectObject?.('changed', reload, this.area)
+    this.load()
+  }
+
+  async load() {
+    this.cancel?.cancel()
+    const cancel = this.cancel = new Gio.Cancellable()
+    const dark = this.ui.get_string('color-scheme') === 'prefer-dark'
+    const uri = (dark && this.bg.get_string('picture-uri-dark')) ||
+      this.bg.get_string('picture-uri')
+    this.style = this.bg.get_string('picture-options')
+    try {
+      let image = null
+      if (this.style !== 'none' && uri) {
+        let file = Gio.File.new_for_commandline_arg(uri)
+        if (uri.endsWith('.xml')) {
+          const mgr = Main.layoutManager._bgManagers?.[this.panel.monitor.index]
+          file = mgr?.backgroundActor?.content?.background?._animation?.keyFrameFiles?.[0]
+        }
+        if (file?.is_native()) image = await thumbnail(file, cancel)
+      }
+      if (cancel.is_cancelled()) return
+      this.image = image
+    } catch {
+      // Keep a readable backdrop if a wallpaper is missing or unavailable.
+      if (cancel.is_cancelled()) return
+      this.image = null
+    }
+    this.area.queue_repaint()
+  }
+
+  update(theme, opacity) {
+    this.theme = [theme.red, theme.green, theme.blue]
+    // The wallpaper is opaque. Opacity controls the strength of the theme
+    // tint, with a contrast floor for bright or very dark photographs.
+    this.tint = 0.60 + 0.36 * opacity
+    this.area.queue_repaint()
+  }
+
+  paint() {
+    if (!this.theme) return
+    const {geom, monitor} = this.panel
+    const [width, height] = this.area.get_surface_size()
+    if (!width || !height) return
+    const gradient = new Cairo.LinearGradient(0, 0,
+      geom.vertical ? 0 : width, geom.vertical ? height : 0)
+    const primary = this.bg.get_string('primary-color')
+    const solid = [1, 3, 5].map(i => parseInt(primary.slice(i, i + 2), 16) || 0)
+    const colors = this.image ? sample(this.image, monitor, geom, this.style) : [solid, solid]
+    colors.forEach((color, i) => {
+      const rgb = color.map((v, c) => (this.theme[c] * this.tint + v * (1 - this.tint)) / 255)
+      gradient.addColorStopRGB(i / (colors.length - 1), ...rgb)
+    })
+    const cr = this.area.get_context()
+    try {
+      const radius = this.panel.get_theme_node().get_border_radius(St.Corner.TOPLEFT)
+      const r = Math.min(radius, width / 2, height / 2)
+      if (r > 0) {
+        const q = Math.PI / 2
+        cr.arc(width - r, r, r, -q, 0)
+        cr.arc(width - r, height - r, r, 0, q)
+        cr.arc(r, height - r, r, q, 2 * q)
+        cr.arc(r, r, r, 2 * q, 3 * q)
+        cr.closePath()
+      } else {
+        cr.rectangle(0, 0, width, height)
+      }
+      cr.setSource(gradient)
+      cr.fill()
+    } finally {
+      cr.$dispose()
+    }
+  }
+
+  destroy() {
+    this.cancel.cancel()
+    this.area.destroy()
+    this.image = null
+  }
+}
