@@ -30,12 +30,12 @@ export default class TrayTest extends Extension {
         const ext = Main.extensionManager.lookup('hide-tray-icons@tanzhenyu').stateObj;
         const settings = ext.getSettings();
         const role = 'appindicator-org.kde.StatusNotifierItem-10845-1';
-        function add(title) {
+        function add(title, key = role) {
             const button = new PanelMenu.Button(0.5, title, true);
             button._indicator = new Signals.EventEmitter();
             button._indicator.title = title;
             button._indicator.id = title.toLowerCase();
-            Main.panel.addToStatusArea(role, button);
+            Main.panel.addToStatusArea(key, button, 1, 'right');
             return button;
         }
         const hidden = button => !button.visible || !button.container.visible;
@@ -74,10 +74,40 @@ export default class TrayTest extends Extension {
 
         const last = add('Skykeep');
         check(hidden(last), 'Exact match');
+        const beta = add('TrayBeta', 'appindicator-test-beta');
+        const gamma = add('TrayGamma', 'appindicator-test-gamma');
+        const box = last.container.get_parent();
+        const testOrder = async (...buttons) => {
+            await wait(160);
+            const children = box.get_children();
+            const positions = buttons.map(b => children.indexOf(b.container));
+            check(positions.every((x, i) => x >= 0 && (!i || x > positions[i - 1])),
+                'Unexpected tray order ' + positions.join(','));
+        };
+        await testOrder(gamma, beta, last);
+        const manual = ['test-TrayBeta.desktop', 'Skykeep.desktop', 'test-TrayGamma.desktop'];
+        settings.set_strv('tray-order', manual);
+        await testOrder(beta, last, gamma);
+        check(hidden(last), 'Sorting must preserve hidden rules');
+        settings.set_strv('hidden-apps', []);
+        check(!hidden(last), 'Showing again after sorting');
+        await testOrder(beta, last, gamma);
+        gamma.destroy();
+        const replacement = add('TrayGamma', 'appindicator-test-gamma');
+        await testOrder(beta, last, replacement);
+        const delta = add('TrayDelta', 'appindicator-test-delta');
+        await testOrder(delta, beta, last, replacement);
+        check(settings.get_strv('tray-order').join() === ['test-TrayDelta.desktop', ...manual].join(),
+            'New icon must be saved on the left');
+        settings.set_strv('hidden-apps', ['Skykeep']);
         ext.disable();
         check(!hidden(last), 'Disabling must release the visibility guard');
-        last.destroy();
+        box.set_child_at_index(replacement.container, 0);
         ext.enable();
+        await testOrder(delta, beta, last, replacement);
+        check(hidden(last), 'Re-enabled extension must hide Skykeep');
+        for (const icon of [last, beta, replacement, delta])
+            icon.destroy();
         console.log('TRAY TEST PASS');
     }
 }

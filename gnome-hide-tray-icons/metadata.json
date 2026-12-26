@@ -1,7 +1,7 @@
 {
     "uuid": "hide-tray-icons@tanzhenyu",
     "name": "Hide Tray Icons",
-    "description": "Selectively hide tray icons by app name. Shows a friendly icon+name list; rules use stable names that survive re-login.",
+    "description": "Hide and reorder tray icons by app. New apps appear on the left, and existing apps keep their positions across logins.",
     "shell-version": [
         "45",
         "46",
@@ -12,5 +12,5 @@
         "51"
     ],
     "settings-schema": "org.gnome.shell.extensions.hide-tray-icons",
-    "version": 5
+    "version": 6
 }

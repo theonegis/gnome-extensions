@@ -7,7 +7,7 @@ import Gio from 'gi://Gio';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {TrayHistory} from './trayApps.js';
+import {TrayHistory, orderedTrayApps, moveApp} from './trayApps.js';
 
 export default class HideTrayIconsPrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -20,7 +20,7 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
         // ---- group: detected apps --------------------------------------
         this._appsGroup = new Adw.PreferencesGroup({
             title: _('Tray apps'),
-            description: _('Installed apps that have shown a tray icon. Turn an app off to hide its icon, even after you log back in.'),
+            description: _('Top to bottom matches the tray from left to right. Move an app up or down to reorder it. New apps appear on the left. Turn an app off to hide it.'),
         });
         page.add(this._appsGroup);
 
@@ -95,7 +95,12 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
         entry.connect('activate', addRule);
 
         this._monitor = Gio.AppInfoMonitor.get();
-        const monitorId = this._monitor.connect('changed', () => this._rebuild(settings));
+        this._installed = Gio.AppInfo.get_all();
+        const monitorId = this._monitor.connect('changed', () => {
+            this._installed = Gio.AppInfo.get_all();
+            this._rebuild(settings);
+        });
+        const orderId = settings.connect('changed::tray-order', () => this._rebuild(settings));
         this._appRows = [];   // rows we created, for reliable rebuild clearing
         this._changedId = settings.connect('changed::known-apps', () =>
             this._rebuild(settings));
@@ -106,6 +111,7 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
 
         window.connect('close-request', () => {
             this._monitor.disconnect(monitorId);
+            settings.disconnect(orderId);
             if (this._changedId)
                 settings.disconnect(this._changedId);
             if (this._hiddenId)
@@ -145,7 +151,9 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
         const hidden = settings.get_strv('hidden-apps');
         const mode = settings.get_string('match-mode');
 
-        const apps = TrayHistory.fromSettings(settings, Gio.AppInfo.get_all()).apps;
+        const history = TrayHistory.fromSettings(settings, this._installed);
+        const apps = orderedTrayApps(history.apps, settings.get_strv('tray-order'));
+        const ids = apps.map(app => app.desktop.get_id());
 
         if (apps.length === 0) {
             const empty = new Adw.ActionRow({
@@ -156,7 +164,7 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
             this._appRows.push(empty);
         }
 
-        for (const app of apps) {
+        for (const [i, app] of apps.entries()) {
             const isHidden = hidden.some(p =>
                 app.matchNames.some(n => this._matches(n, p, mode)));
             const sw = new Gtk.Switch({
@@ -175,6 +183,21 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
                 subtitle: _('Tray icon'),
             });
             row.add_prefix(image);
+            for (const direction of [-1, 1]) {
+                const up = direction === -1;
+                const button = new Gtk.Button({
+                    icon_name: up ? 'go-up-symbolic' : 'go-down-symbolic',
+                    tooltip_text: up ? _('Move left in tray') : _('Move right in tray'),
+                    valign: Gtk.Align.CENTER,
+                    sensitive: up ? i > 0 : i + 1 < apps.length,
+                    css_classes: ['flat'],
+                });
+                button.connect('clicked', () => {
+                    const order = moveApp(ids, ids[i], direction);
+                    settings.set_strv('tray-order', order);
+                });
+                row.add_suffix(button);
+            }
             row.add_suffix(sw);
             row.activatable_widget = sw;
             sw.connect('notify::active', () => {

@@ -14,6 +14,11 @@
       <summary>Matching mode</summary>
       <description>"substring" or "exact".</description>
     </key>
+    <key name="tray-order" type="as">
+      <default>[]</default>
+      <summary>Tray apps from left to right</summary>
+      <description>Desktop file IDs in tray order, including hidden apps.</description>
+    </key>
     <key name="known-apps" type="s">
       <default>"[]"</default>
       <summary>Known tray apps (JSON)</summary>

@@ -1,6 +1,12 @@
 # Hide Tray Icons
 
-在 GNOME 顶栏按应用隐藏托盘图标。适用于 Zorin AppIndicator，目标版本覆盖 GNOME Shell 46–51，保留原有的 45 版本声明。已在 GNOME Shell 46 上测试。
+在 GNOME 顶栏按应用隐藏和排列托盘图标。适用于 Zorin AppIndicator，目标版本覆盖 GNOME Shell 46–51，保留原有的 45 版本声明。已在 GNOME Shell 46 上测试。
+
+## 排列图标
+
+在扩展设置的 **Tray apps** 中，用上下箭头移动应用。列表从上到下对应托盘从左到右，上移表示靠左，下移表示靠右。首次识别的新应用放在最左边。退出应用、暂时隐藏图标或重新登录后仍保留原先的排序，卸载应用后移除对应位置。排序按应用保存，同一应用的多个图标排在一起。未匹配到已安装应用的图标不会写入排序记录。
+
+扩展只交换同一面板容器内的托盘图标，时钟、系统状态等其他控件保留原位。修改顺序后立即应用。升级 Shell 端代码后需先注销并重新登录。
 
 ## 应用列表
 
@@ -32,6 +38,10 @@ gnome-extensions prefs hide-tray-icons@tanzhenyu
 ```sh
 glib-compile-schemas --strict --dry-run schemas
 gjs -m tests/trayApps.js
+gjs -m tests/order.js
+bash tests/prefs.sh
+mkdir -p dist
+gnome-extensions pack --force --out-dir=dist --extra-source=trayApps.js --schema=schemas/org.gnome.shell.extensions.hide-tray-icons.gschema.xml .
 # GNOME 46 独立 Wayland 会话，测试重建图标、延迟加载、解除隐藏和停用扩展
-bash tests/visibility.sh
+TRAY_ZIP=dist/hide-tray-icons@tanzhenyu.shell-extension.zip bash tests/visibility.sh
 ```

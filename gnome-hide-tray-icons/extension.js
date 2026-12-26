@@ -4,6 +4,7 @@
 // its panel container instead. Never remove, reparent or replace the button.
 // Never keep a reference to a button across an asynchronous D-Bus call.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -11,7 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {TransientSignalHolder} from 'resource:///org/gnome/shell/misc/signalTracker.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {TrayHistory} from './trayApps.js';
+import {TrayHistory, orderedTrayApps, sortTraySlots} from './trayApps.js';
 
 const PREFIX = 'appindicator-';
 const SNI_IFACE = 'org.kde.StatusNotifierItem';
@@ -21,7 +22,12 @@ export default class HideTrayIconsExtension extends Extension {
         this._settings = this.getSettings();
         this._hidden = this._settings.get_strv('hidden-apps');
         this._monitor = Gio.AppInfoMonitor.get();
-        this._monitorId = this._monitor.connect('changed', () => this._refreshHistory());
+        this._monitorId = this._monitor.connect('changed', () => {
+            this._refreshHistory();
+            this._applyAll();
+        });
+        this._orderIdle = 0;
+        this._orderId = this._settings.connect('changed::tray-order', () => this._queueOrder());
         this._refreshHistory();
         // A notifier may be removed and recreated under the same D-Bus role.
         this._states = new WeakMap();
@@ -49,6 +55,10 @@ export default class HideTrayIconsExtension extends Extension {
     }
 
     disable() {
+        this._settings.disconnect(this._orderId);
+        if (this._orderIdle)
+            GLib.Source.remove(this._orderIdle);
+        this._orderIdle = 0;
         this._monitor.disconnect(this._monitorId);
         this._monitor = null;
         this._history = null;
@@ -148,7 +158,13 @@ export default class HideTrayIconsExtension extends Extension {
             state.hidden = hide;
             actor.container.visible = !hide;
         }
-        this._remember(names);
+        const id = this._history.add({names});
+        if (id)
+            this._history.save(this._settings);
+        if (state.id !== id) {
+            state.id = id;
+            this._queueOrder();
+        }
     }
 
     // ---- stable SNI identity (D-Bus) -----------------------------------
@@ -223,11 +239,43 @@ export default class HideTrayIconsExtension extends Extension {
         // for the preferences window to be opened.
         this._history = TrayHistory.fromSettings(this._settings, Gio.AppInfo.get_all());
         this._history.save(this._settings);
+        this._queueOrder();
     }
 
-    _remember(names) {
-        this._history.add({names});
-        this._history.save(this._settings);
+    // Merge bursts of panel additions and late SNI properties. Resolve the
+    // current containers here so a removed button is never captured by idle.
+    _queueOrder() {
+        if (this._orderIdle)
+            return;
+        this._orderIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._applyOrder();
+            this._orderIdle = 0;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _applyOrder() {
+        const saved = this._settings.get_strv('tray-order');
+        const ids = orderedTrayApps(this._history.apps, saved).map(app => app.desktop.get_id());
+        if (ids.length !== saved.length || ids.some((id, i) => id !== saved[i]))
+            this._settings.set_strv('tray-order', ids);
+
+        const indices = new Map(ids.map((id, i) => [id, i]));
+        const ranks = new Map();
+        const parents = new Set();
+        for (const actor of Object.values(Main.panel.statusArea)) {
+            const state = this._states.get(actor);
+            if (!state)
+                continue;
+            const parent = actor.container?.get_parent();
+            if (!parent)
+                continue;
+            // Unknown indicators never enter settings, even temporarily.
+            ranks.set(actor.container, indices.get(state.id) ?? -1);
+            parents.add(parent);
+        }
+        for (const box of parents)
+            sortTraySlots(box, ranks, box.get_text_direction() === Clutter.TextDirection.RTL);
     }
 
     _track(role, actor) {
@@ -253,5 +301,6 @@ export default class HideTrayIconsExtension extends Extension {
             this._querySni(role, state);
         }
         this._applyTo(actor, state);
+        this._queueOrder();
     }
 }

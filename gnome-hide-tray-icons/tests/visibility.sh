@@ -13,7 +13,16 @@ unset GNOME_SHELL_SESSION_MODE XDG_SESSION_ID GDMSESSION DESKTOP_SESSION IBUS_AD
 uuid=hide-tray-icons@tanzhenyu
 ext="$XDG_DATA_HOME/gnome-shell/extensions"
 mkdir -p "$ext/$uuid" "$ext/check-tray@local" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME"
-cp -R *.js metadata.json schemas "$ext/$uuid/"
+mkdir -p "$XDG_DATA_HOME/applications"
+for name in Skykeep TrayBeta TrayGamma TrayDelta; do
+    printf '[Desktop Entry]\nName=%s\nType=Application\nExec=/usr/bin/true\n' "$name" > "$XDG_DATA_HOME/applications/test-$name.desktop"
+done
+mv "$XDG_DATA_HOME/applications/test-Skykeep.desktop" "$XDG_DATA_HOME/applications/Skykeep.desktop"
+if [[ -n "${TRAY_ZIP:-}" ]]; then
+    unzip -q "$TRAY_ZIP" -d "$ext/$uuid"
+else
+    cp -R *.js metadata.json schemas "$ext/$uuid/"
+fi
 glib-compile-schemas --strict "$ext/$uuid/schemas"
 cp tests/visibility.js "$ext/check-tray@local/extension.js"
 echo '{"uuid":"check-tray@local","name":"Tray test","description":"Isolated test","shell-version":["46","47","48","49","50","51"]}' > "$ext/check-tray@local/metadata.json"
