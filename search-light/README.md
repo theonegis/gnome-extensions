@@ -21,10 +21,13 @@ actions are queried immediately. External providers receive the query after
 a short pause. Results stay in provider order.
 
 - Click the icon at the left of the entry or press Tab to choose All,
-  Applications, Files or Calculator. Use ↑ and ↓ and press Enter to select.
+  Applications, Files, Calculator or Run Command. Use ↑ and ↓ and press Enter to select.
 - Type `a firefox` to search applications only or `f report` to search files.
   The space after the letter is required. Removing the prefix restores the
   previous mode.
+- Type `r lg` to open Looking Glass or `r gnome-text-editor` to start a program.
+  Press Enter or click the command to run it. Quoted arguments are supported.
+  Commands are not sent to search providers. Pipes and redirects require an explicit shell.
 - Start with `=` to calculate, e.g. `=(18+6)*7`. Enter copies the result.
   Enable Calculator in GNOME Search settings for this feature.
 - Use ↑ and ↓ to select a result and Enter to open it.

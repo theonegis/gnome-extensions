@@ -93,7 +93,7 @@ export default class SmokeTest extends Extension {
         sl._entry.text = '';
         tap(Clutter.KEY_Tab);
         await wait(120);
-        check(spot.picking && spot.rows.length === 4, 'missing mode picker');
+        check(spot.picking && spot.rows.length === 5, 'missing mode picker');
         tap(Clutter.KEY_Down);
         tap(Clutter.KEY_Return);
         await wait(100);
@@ -120,6 +120,32 @@ export default class SmokeTest extends Extension {
         check(spot.mode === 'calc', 'calculator prefix');
         sl._entry.text = '';
         check(spot.mode === 'apps', 'previous mode not restored');
+        sl._entry.text = 'r';
+        check(spot.mode === 'apps', 'bare r changed mode');
+        sl._entry.text = 'r ';
+        check(spot.mode === 'run' && !spot.rows.length && !spot.request, 'empty command');
+        sl._entry.text = 'r /missing-search-light-command';
+        tap(Clutter.KEY_Return);
+        await wait(150);
+        check(spot.status && sl._visible, 'missing command did not show error');
+        const path = GLib.get_home_dir() + '/quoted path';
+        sl._entry.text = 'r   /usr/bin/touch "' + path + '"';
+        check(!spot.request && spot.rows.length === 1 &&
+          !GLib.file_test(path, GLib.FileTest.EXISTS), 'command ran while typing');
+        tap(Clutter.KEY_Return);
+        await wait(400);
+        check(!sl._visible && GLib.file_test(path, GLib.FileTest.EXISTS), 'quoted command');
+        toggle();
+        await wait(350);
+        sl._entry.text = 'r lg';
+        tap(Clutter.KEY_Return);
+        await wait(450);
+        const lg = Main.createLookingGlass();
+        check(!sl._visible && lg.visible, 'Looking Glass did not open');
+        lg.close();
+        await wait(500);
+        toggle();
+        await wait(350);
       }
       toggle();
       await wait(300);

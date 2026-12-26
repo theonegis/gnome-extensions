@@ -5,6 +5,8 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { trySpawnCommandLine } from 'resource:///org/gnome/shell/misc/util.js';
 import { FileSearch } from './fileSearch.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import { ensureActorVisibleInScrollView } from 'resource:///org/gnome/shell/misc/animationUtils.js';
@@ -15,6 +17,7 @@ const modes = [
   { id: 'apps', icon: 'view-grid-symbolic', label: 'Applications', prefix: /^a\s+/u, hint: 'a  …' },
   { id: 'files', icon: 'folder-symbolic', label: 'Files', prefix: /^f\s+/u, hint: 'f  …' },
   { id: 'calc', icon: 'accessories-calculator-symbolic', label: 'Calculator', prefix: /^[=＝]\s*/u, hint: '=' },
+  { id: 'run', icon: 'system-run-symbolic', label: 'Run Command', prefix: /^r\s+/u, hint: 'r  …' },
 ];
 const calculatorId = 'org.gnome.Calculator.desktop';
 const center = Clutter.ActorAlign.CENTER;
@@ -96,6 +99,7 @@ export class Spotlight {
 
   sources() {
     switch (this.mode) {
+      case 'run': return [];
       case 'apps': return this.providers.filter(p => p.id === 'applications');
       case 'files': return [this.files];
       case 'calc': return this.providers.filter(p => p.id === calculatorId);
@@ -117,6 +121,7 @@ export class Spotlight {
     this.query = query;
     const sources = this.sources();
     this.status = null;
+    if (this.mode === 'run' && !query) this.status = _('Enter a command');
     if (this.command?.id === 'apps' && !query) this.status = _('Enter an application name');
     if (this.command?.id === 'files' && !query) this.status = _('f pattern [directory]');
     if (this.mode === 'files' && !this.files.bin) this.status = _('Install fd to search files');
@@ -131,7 +136,7 @@ export class Spotlight {
     this.pending = sources.length;
     this.chosen = null;
     this.render();
-    if (!query || this.status) return;
+    if (!query || this.status || this.mode === 'run') return;
 
     const request = new Gio.Cancellable();
     this.request = request;
@@ -202,6 +207,12 @@ export class Spotlight {
       return;
     }
     if (this.scroll.visible) {
+      if (this.mode === 'run' && this.query && !this.status) {
+        this.addRow(null, {
+          id: 'run', name: this.query,
+          createIcon: size => new St.Icon({ icon_name: 'system-run-symbolic', icon_size: size }),
+        });
+      }
       for (const provider of this.sources()) {
         for (const meta of this.groups.get(provider) ?? []) {
           if (meta?.name && meta.id) this.addRow(provider, meta);
@@ -242,6 +253,7 @@ export class Spotlight {
     }));
     let source;
     if (this.picking) source = meta.id === this.mode ? '✓' : (meta.hint ?? '');
+    else if (this.mode === 'run') source = _('Run Command');
     else if (this.mode === 'calc') source = _('Copy result');
     else if (provider === this.files) source = meta.description;
     else source = provider.appInfo?.get_display_name() ??
@@ -296,9 +308,39 @@ export class Spotlight {
     return Clutter.EVENT_STOP;
   }
 
+  runCommand() {
+    const command = this.query;
+    if (!command) return;
+    const lockdown = new Gio.Settings({ schema_id: 'org.gnome.desktop.lockdown' });
+    if (lockdown.get_boolean('disable-command-line')) {
+      this.status = _('Command execution is disabled');
+    } else if (command === 'lg') {
+      if (global.settings.get_boolean('development-tools')) {
+        this.close();
+        Main.createLookingGlass().open();
+        return;
+      }
+      this.status = _('Developer tools are disabled');
+    } else {
+      try {
+        // Parse quoted arguments like Alt+F2, without an implicit shell.
+        trySpawnCommandLine(command);
+        this.close();
+        return;
+      } catch (error) {
+        this.status = error.message;
+      }
+    }
+    this.render();
+  }
+
   open({ provider, meta }) {
     if (this.picking) {
       this.chooseMode(meta.id);
+      return;
+    }
+    if (this.mode === 'run') {
+      this.runCommand();
       return;
     }
     if (this.mode === 'calc') {
