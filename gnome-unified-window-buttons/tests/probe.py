@@ -24,6 +24,8 @@ def draw(widget, cr):
     cr.set_source_rgb(*([0.94 if light else 0.12] * 3))
     cr.paint()
     cr.set_source_rgb(*([0.12 if light else 0.94] * 3))
+    if '--wide' in sys.argv:
+        cr.translate(-211, 24)
     cr.set_line_width(1.5)
     cr.move_to(right - 105, 20)
     cr.line_to(right - 95, 20)

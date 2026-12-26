@@ -2,16 +2,16 @@
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {Selection} from '../apps.js';
-import {blankTitle, TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
+import {LIMIT, fittedScan, blankTitle, TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
 
 function check(condition, message) {
     if (!condition)
         throw new Error(message);
 }
 
-function strip({pitch, barHeight, inset}, scale, {missing, solid, extra, wrong, gradient, plates = 0} = {}) {
-    const width = Math.ceil(SCAN_WIDTH * scale);
-    const height = Math.ceil(SCAN_HEIGHT * scale);
+function strip({pitch, barHeight, inset, scan}, scale, {missing, solid, extra, wrong, gradient, plates = 0} = {}) {
+    const width = Math.ceil((scan?.width ?? SCAN_WIDTH) * scale);
+    const height = Math.ceil((scan?.height ?? SCAN_HEIGHT) * scale);
     const rowstride = width * 4 + 8;
     const pixels = new Uint8Array(rowstride * height).fill(255);
     const mark = (x, y) => {
@@ -75,6 +75,8 @@ for (const [pitch, barHeight, inset] of [
         check(match && Math.abs(match.width - 3 * scale * pitch) <= 2, 'Width ' + label);
         check(Math.abs(match.height - barHeight * scale) <= 1, 'Height ' + label);
         check(Math.abs(match.inset - inset * scale) <= 1, 'Inset ' + label);
+        const scan = fittedScan(match, scale);
+        check(detect(strip({...spec, scan}, scale), scale), 'Fitted crop ' + label);
         check(match.bg.join() === '255,255,255', 'Title color ' + label);
         for (const invalid of [{missing: 0}, {missing: 1}, {missing: 2},
             {solid: true}, {extra: true}, {wrong: true}, {gradient: true}]) {
@@ -83,6 +85,22 @@ for (const [pitch, barHeight, inset] of [
         }
     }
 }
+for (const scale of [1, 1.5, 2]) {
+    for (const [pitch, barHeight, inset] of [[46, 40, 90], [40, 88, 224], [68, 96, 8]]) {
+        const wide = {pitch, barHeight, inset, scan: LIMIT};
+        const whole = strip(wide, scale);
+        const crop = {width: Math.round(192 * scale), height: Math.round(60 * scale)};
+        const offset = (whole.width - crop.width) * 4;
+        check(!detect({...whole, ...crop, get_pixels: () => whole.get_pixels().subarray(offset)}, scale),
+            'Partial or out-of-range buttons accepted');
+        const found = detect(whole, scale);
+        check(found && Math.abs(found.inset - inset * scale) <= 1, 'Expanded inset');
+        const scan = fittedScan(found, scale);
+        check(detect(strip({...wide, scan}, scale), scale), 'Lost controls after shrinking');
+        check(!detect(strip(wide, scale, {missing: 1}), scale), 'Incomplete expanded group');
+    }
+}
+check(fittedScan({width: 120, height: 40, inset: 13}, 1).width === 145, 'Compact crop');
 check(palette([20, 25, 30]).hover !== palette([235, 238, 240]).hover, 'Contrast');
 
 const app = (id, wm) => ({app: {get_id: () => id}, ids: [id], classes: [id.slice(0, -8), wm]});

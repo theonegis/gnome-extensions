@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {PITCH, SCAN_WIDTH, SCAN_HEIGHT} from './controls.js';
+import {PITCH, INITIAL} from './controls.js';
 
 // Clutter reports stage coordinates (including animations and the parent's
 // child transform). Convert both edges into the window buffer's coordinates.
@@ -20,11 +20,11 @@ export function relativeRect(surface, window, buffer) {
 // surface containing the frame's top-right corner. Smaller subsurfaces
 // below or beside the buttons can reduce the visible area. Never reach
 // through a foreground surface to activate controls hidden behind it.
-export function titleSource(layers, frame, buffer, themeScale) {
+export function titleSource(layers, frame, buffer, themeScale, scan = INITIAL) {
     const right = frame.x + frame.width - buffer.x;
     const top = frame.y - buffer.y;
-    let width = SCAN_WIDTH * themeScale;
-    let height = SCAN_HEIGHT * themeScale;
+    let width = Math.min(frame.width, scan.width * themeScale);
+    let height = Math.min(frame.height, scan.height * themeScale);
     for (let i = layers.length - 1; i >= 0; i--) {
         const {rect, texture} = layers[i];
         const r = rect.x + rect.width;

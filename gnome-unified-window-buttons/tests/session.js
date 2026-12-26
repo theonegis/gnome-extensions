@@ -144,6 +144,19 @@ export default class SmokeTest extends Extension {
         layered.force_exit();
         await wait(500);
 
+        const wide = launch('--wide');
+        await wait(1900);
+        const target = find();
+        const binding = ext.stateObj._bindings.get(target);
+        check(binding?.buttons, 'Controls entirely outside initial crop');
+        const rect = target.meta_window.get_frame_rect();
+        const root = binding.buttons.root;
+        check(root.get_transformed_position()[0] === rect.x + rect.width - 344 * SCALE &&
+            root.get_transformed_size()[1] === 88 * SCALE, 'Expanded crop coordinates');
+        check(binding.scan.width < 384 && binding.scan.height < 112, 'Crop did not shrink');
+        wide.force_exit();
+        await wait(500);
+
         const native = launch('--native');
         for (let i = 0; i < 30 && !find(); i++)
             await wait(100);

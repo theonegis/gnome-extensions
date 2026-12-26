@@ -11,7 +11,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {relativeRect, titleSource} from './surfaces.js';
 import {installedApps, Selection} from './apps.js';
-import {blankTitle, TitleDetector, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+import {INITIAL, LIMIT, fittedScan, TitleDetector, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
 
 function eligible(win) {
     if (!win || win.decorated !== false || win.get_window_type() !== Meta.WindowType.NORMAL ||
@@ -75,7 +75,7 @@ function windowLayers(actor, buffer) {
 }
 
 // Only read the title-bar region from the selected client's own texture.
-async function readTitle(actor, win) {
+function titleRegion(actor, win, scan) {
     const frame = win.get_frame_rect();
     const buffer = win.get_buffer_rect();
     const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -83,9 +83,10 @@ async function readTitle(actor, win) {
         !buffer.width || !buffer.height || !actor.width)
         return null;
 
-    const source = titleSource(windowLayers(actor, buffer), frame, buffer, themeScale);
-    if (!source)
-        return null;
+    return titleSource(windowLayers(actor, buffer), frame, buffer, themeScale, scan);
+}
+
+async function readTitle(source) {
     const {texture, x, y, width, height, geometry} = source;
     const stream = Gio.MemoryOutputStream.new_resizable();
     try {
@@ -317,21 +318,24 @@ class WindowBinding {
     preview(sample) {
         if (!sample || this.seenContent)
             return;
-        const bg = blankTitle(sample.pixbuf);
+        const bg = this.detector.blank;
         if (!bg) {
             this.seenContent = true;
             return;
         }
         if (this.placeholder)
             return;
-        const {buffer, sx, sy, end, top} = sample.geometry;
+        const {buffer, sx, sy, end, top, scale} = sample.geometry;
+        // An expanded search must never enlarge the startup placeholder.
+        const width = Math.min(sample.pixbuf.width, INITIAL.width * scale);
+        const height = Math.min(sample.pixbuf.height, INITIAL.height * scale);
         const transform = this.actor.get_child_transform();
         const px = this.actor.width / buffer.width / sx / transform.get_x_scale();
         const py = this.actor.height / buffer.height / sy / transform.get_y_scale();
         this.placeholder = new St.Widget({
-            reactive: false, x: Math.round((end - sample.pixbuf.width) * px),
-            y: Math.round(top * py), width: Math.round(sample.pixbuf.width * px),
-            height: Math.round(sample.pixbuf.height * py),
+            reactive: false, x: Math.round((end - width) * px),
+            y: Math.round(top * py), width: Math.round(width * px),
+            height: Math.round(height * py),
             style: 'background-color: rgb(' + bg.join(',') + ');',
         });
         this.actor.add_child(this.placeholder);
@@ -344,13 +348,44 @@ class WindowBinding {
         buttons?.destroy();
     }
 
+    async findTitle(generation) {
+        const scan = this.scan ?? INITIAL;
+        let source = titleRegion(this.actor, this.win, scan);
+        this.detector ??= new TitleDetector();
+        // At most one fallback. Resolve the surface tree again after awaiting
+        // readback so a new foreground layer cannot be sampled through.
+        for (let pass = 0; source; pass++) {
+            const sample = await readTitle(source);
+            if (generation !== this.generation)
+                return null;
+            const {scale} = sample.geometry;
+            const layout = this.detector.read(sample.pixbuf, scale);
+            if (layout) {
+                this.scan = fittedScan(layout, scale);
+                return {...sample, layout};
+            }
+            // Keep failed searches at one read per retry. The native byte
+            // comparison skips detection until this region changes.
+            this.scan = LIMIT;
+            if (pass || scan === LIMIT)
+                return sample;
+            const larger = titleRegion(this.actor, this.win, LIMIT);
+            if (!larger || (larger.width <= source.width && larger.height <= source.height))
+                return sample;
+            source = larger;
+        }
+        return null;
+    }
+
     refresh(clear = true, delay = this.startup ? 0 : 90) {
         const generation = ++this.generation;
         this.timer = cancel(this.timer);
         this.dirty = false;
         const active = this.actor.mapped && eligible(this.win);
-        if (clear || !active)
+        if (clear || !active) {
+            this.scan = INITIAL;
             this.clear();
+        }
         if (!active) {
             this.detector = null;
             return;
@@ -360,7 +395,7 @@ class WindowBinding {
             this.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
                 this.timer = 0;
                 this.pending = generation;
-                readTitle(this.actor, this.win).then(sample => {
+                this.findTitle(generation).then(sample => {
                     if (generation !== this.generation)
                         return;
                     if (!this.actor.mapped || !eligible(this.win)) {
@@ -368,8 +403,7 @@ class WindowBinding {
                         this.detector = null;
                         return;
                     }
-                    this.detector ??= new TitleDetector();
-                    const layout = sample && this.detector.read(sample.pixbuf, sample.geometry.scale);
+                    const layout = sample?.layout;
                     if (layout) {
                         const initial = this.startup;
                         this.finishStartup();

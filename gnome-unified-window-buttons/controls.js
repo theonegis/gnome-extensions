@@ -4,6 +4,16 @@
 // Limit readback to the top-right corner, including room for right padding.
 export const SCAN_WIDTH = 192;
 export const SCAN_HEIGHT = 60;
+export const INITIAL = {width: SCAN_WIDTH, height: SCAN_HEIGHT};
+export const LIMIT = {width: 384, height: 112};
+
+// Keep a logical margin for rounding and small changes in the native layout.
+export function fittedScan(layout, scale) {
+    return {
+        width: Math.min(LIMIT.width, Math.ceil((layout.width + layout.inset) / scale) + 12),
+        height: Math.min(LIMIT.height, Math.ceil(layout.height / scale) + 8),
+    };
+}
 
 function background(pixels, stride, channels, width, scale) {
     const samples = [[], [], []];
@@ -77,10 +87,10 @@ function measure(glyphs, ink, width, scale) {
     const [line, box, cross] = glyphs;
     const pitch = (cross.x - line.x) / 2;
     const cy = (box.y + cross.y) / 2;
-    if (pitch < 28 * scale || pitch > 54 * scale ||
+    if (pitch < 28 * scale || pitch > 72 * scale ||
         Math.abs(box.x - line.x - pitch) > 2 * scale ||
         Math.abs(box.y - cross.y) > 2 * scale || Math.abs(line.y - cy) > 7 * scale ||
-        cy < 11.5 * scale || cy > 30 * scale)
+        cy < 11.5 * scale || cy > LIMIT.height / 2 * scale)
         return null;
 
     if (glyphs.some(g => g.w < 5 * scale || g.w > 17 * scale) ||
@@ -97,7 +107,7 @@ function measure(glyphs, ink, width, scale) {
     const inset = Math.max(0, Math.round(width - cross.x - pitch / 2));
     const cover = Math.max(Math.round(3 * PITCH * scale),
         width - inset - Math.round(line.x - pitch / 2));
-    if (inset > 32 * scale || width - inset - cover < 0 ||
+    if (width - inset - cover < 0 ||
         width - cross.x < 10 * scale)
         return null;
     return {inset, width: cover, height: Math.round(2 * cy)};
@@ -167,7 +177,7 @@ export function detect(pixbuf, scale) {
 
     // Slide the band down so toolbars below a short title bar cannot
     // contaminate every estimate. Never accept a clipped glyph.
-    for (let y = 12; y <= 32; y += 4) {
+    for (let y = 12; y <= Math.min(LIMIT.height / 2, height / (2 * scale) + 2); y += 4) {
         const top = Math.round((y - 9) * scale);
         const bottom = Math.min(height, Math.round((y + 9) * scale));
         const glyphs = rightmostGlyphs(ink, width, top, bottom, Math.round(3 * scale));
@@ -252,7 +262,9 @@ export class TitleDetector {
             this.stride === rowstride && this.channels === channels && this.pixels.equal(pixels))
             return this.layout;
 
-        const layout = detect(pixbuf, scale);
+        // Blank startup frames are common. Cache their colour with the pixels.
+        this.blank = blankTitle(pixbuf);
+        const layout = this.blank ? null : detect(pixbuf, scale);
         this.pixels = pixels;
         this.scale = scale;
         this.width = width;
