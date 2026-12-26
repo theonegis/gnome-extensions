@@ -4,11 +4,13 @@
 // Limit readback to the top-right corner, including room for right padding.
 export const SCAN_WIDTH = 192;
 export const SCAN_HEIGHT = 60;
+export const SINGLE = {width: 112, height: 60};
 export const INITIAL = {width: SCAN_WIDTH, height: SCAN_HEIGHT};
 export const LIMIT = {width: 384, height: 112};
 
 // Keep a logical margin for rounding and small changes in the native layout.
 export function fittedScan(layout, scale) {
+    if (layout.single) return SINGLE;
     return {
         width: Math.min(LIMIT.width, Math.ceil((layout.width + layout.inset) / scale) + 12),
         height: Math.min(LIMIT.height, Math.ceil(layout.height / scale) + 8),
@@ -30,7 +32,7 @@ function background(pixels, stride, channels, width, scale) {
 
 // Project a horizontal band onto the x axis. Group disconnected strokes
 // (e.g. two overlapping restore boxes) without grouping adjacent buttons.
-function rightmostGlyphs(ink, width, top, bottom, margin) {
+function rightmostGlyphs(ink, width, top, bottom, margin, countNeeded = 3) {
     const glyphs = [];
     let glyph = null;
     for (let x = width - margin - 1; x >= 0; x--) {
@@ -53,7 +55,7 @@ function rightmostGlyphs(ink, width, top, bottom, margin) {
             const {left, right, top: t, bottom: b} = glyph;
             glyphs.unshift({...glyph, w: right - left + 1, h: b - t + 1,
                 x: (left + right + 1) / 2, y: (t + b + 1) / 2});
-            if (glyphs.length === 3)
+            if (glyphs.length === countNeeded)
                 return glyphs;
             glyph = null;
         }
@@ -159,7 +161,54 @@ export function blankTitle(pixbuf) {
     return Array.from(pixels.slice(0, 3));
 }
 
-export function detect(pixbuf, scale) {
+// Only used for windows lacking normal resize controls. Require a complete
+// cross on a flat background and leave adjacent settings/menu icons alone.
+function singleClose(ink, width, height, scale, bg, pixels, stride, channels) {
+    for (let y = 14; y <= 26; y += 2) {
+        const top = Math.round((y - 9) * scale);
+        const bottom = Math.min(height, Math.round((y + 9) * scale));
+        const [g] = rightmostGlyphs(ink, width, top, bottom, Math.round(7 * scale), 1) ?? [];
+        if (!g || g.top <= top || g.bottom >= bottom - 1 ||
+            g.w < 7 * scale || g.w > 14 * scale || Math.abs(g.w - g.h) > scale ||
+            g.y < 14 * scale || g.y > 26 * scale || 2 * g.y > height ||
+            width - g.x < 16 * scale || width - g.x > 30 * scale ||
+            !isCross(g, ink, width))
+            continue;
+        const size = Math.round(PITCH * scale);
+        const left = Math.round(g.x - size / 2);
+        const inset = width - left - size;
+        const pad = Math.round(3 * scale);
+        if (inset < 0) continue;
+        for (let row = pad; row < 2 * g.y - pad; row++) {
+            for (let x = left + pad; x < left + size - pad; x++) {
+                const i = row * stride + x * channels;
+                if (ink[row * width + x] === 2) return null;
+                if (x >= g.left && x <= g.right && row >= g.top && row <= g.bottom)
+                    continue;
+                for (let c = 0; c < 3; c++)
+                    if (Math.abs(pixels[i + c] - bg[c]) > 6) return null;
+            }
+        }
+        // Do not reinterpret a conventional maximize box or minus as a menu.
+        const pair = rightmostGlyphs(ink, width, top, bottom, Math.round(7 * scale), 2);
+        if (pair) {
+            const prev = pair[0];
+            if (g.x - prev.x < 28 * scale ||
+                (prev.h <= 3 * scale && prev.w >= 5 * scale) ||
+                (prev.w >= 6 * scale && prev.h >= 6 * scale &&
+                 prev.count < prev.w * prev.h * 0.65 &&
+                 [prev.left, prev.right].every(x => ink[prev.top * width + x]) &&
+                 [prev.left, prev.right].every(x => ink[Math.floor(prev.y) * width + x]) &&
+                 [prev.top, prev.bottom].every(r => ink[r * width + Math.floor(prev.x)])))
+                return null;
+        }
+        return {single: true, bg, width: size, height: 2 * g.y, inset,
+            clearance: width - g.right - 1, edges: [pad, pad, pad, pad]};
+    }
+    return null;
+}
+
+export function detect(pixbuf, scale, single = false) {
     const {width, height, rowstride, n_channels: channels} = pixbuf;
     if (!Number.isFinite(scale) || scale < 0.7 || scale > 4 ||
         width < 3 * PITCH * scale || height < 22 * scale)
@@ -174,6 +223,9 @@ export function detect(pixbuf, scale) {
             ink[y * width + x] = (channels === 4 && pixels[i + 3] < 220) ? 2 : Number(delta > 35);
         }
     }
+
+    if (single)
+        return singleClose(ink, width, height, scale, bg, pixels, rowstride, channels);
 
     // Slide the band down so toolbars below a short title bar cannot
     // contaminate every estimate. Never accept a clipped glyph.
@@ -231,7 +283,9 @@ export function detect(pixbuf, scale) {
         }
         const edges = maskEdges(pixels, rowstride, channels, left, width - layout.inset,
             layout.height, margin);
-        return {...layout, edges, bg: plates ? gapColor : bg};
+        // Never trim the mask into the native close glyph.
+        const clearance = width - glyphs[2].right - 1;
+        return {...layout, edges, clearance, bg: plates ? gapColor : bg};
     }
     return null;
 }
@@ -240,6 +294,21 @@ export function detect(pixbuf, scale) {
 export const PITCH = 32;
 export const DIAMETER = 24;
 export const ICON_SIZE = 16;
+
+// A compositor may round only the client surface, leaving sibling
+// overlays square. Keep the corner clear even on opaque client textures.
+export function cornerPlacement(layout, scale, maximized) {
+    const {inset, clearance, edges} = layout;
+    const safe = Math.round(6 * scale);
+    if (maximized || inset >= safe)
+        return {shift: 0, edges};
+    // The first circle stays inside the original control group.
+    const shift = Math.min((PITCH - DIAMETER) / 2 * scale, safe - inset);
+    const trimmed = [...edges];
+    trimmed[1] = Math.max(edges[1], Math.round(4 * scale));
+    trimmed[2] = Math.max(edges[2], Math.min(safe, clearance - Math.ceil(scale)) - inset);
+    return {shift, edges: trimmed};
+}
 
 export function palette(bg) {
     const light = bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114 > 142;
@@ -255,16 +324,17 @@ export function palette(bg) {
 // A repaint can be anywhere in the client (video, blinking caret, etc.).
 // Compare the bounded title crop in native code before scanning it in JS.
 export class TitleDetector {
-    read(pixbuf, scale) {
+    read(pixbuf, scale, single = false) {
         const {width, height, rowstride, n_channels: channels} = pixbuf;
         const pixels = pixbuf.read_pixel_bytes();
-        if (this.scale === scale && this.width === width && this.height === height &&
+        if (this.single === single && this.scale === scale && this.width === width && this.height === height &&
             this.stride === rowstride && this.channels === channels && this.pixels.equal(pixels))
             return this.layout;
 
         // Blank startup frames are common. Cache their colour with the pixels.
         this.blank = blankTitle(pixbuf);
-        const layout = this.blank ? null : detect(pixbuf, scale);
+        const layout = this.blank ? null : detect(pixbuf, scale, single);
+        this.single = single;
         this.pixels = pixels;
         this.scale = scale;
         this.width = width;

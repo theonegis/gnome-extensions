@@ -11,14 +11,23 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {relativeRect, titleSource} from './surfaces.js';
 import {installedApps, Selection} from './apps.js';
-import {INITIAL, LIMIT, fittedScan, TitleDetector, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+import {SINGLE, INITIAL, LIMIT, fittedScan, cornerPlacement, TitleDetector, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+
+function supportedType(win) {
+    return [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG,
+        Meta.WindowType.MODAL_DIALOG].includes(win.get_window_type());
+}
+
+function singleOnly(win) {
+    return !maximized(win) && (!win.can_maximize() || !win.allows_resize());
+}
 
 function eligible(win) {
-    if (!win || win.decorated !== false || win.get_window_type() !== Meta.WindowType.NORMAL ||
-        win.is_override_redirect() || win.get_transient_for() || win.skip_taskbar ||
-        win.is_fullscreen() || !win.can_close() || !win.can_minimize() || !win.can_maximize())
+    if (!win || win.decorated !== false || !supportedType(win) ||
+        win.is_override_redirect() || win.is_fullscreen() || !win.can_close())
         return false;
-    return true;
+    return singleOnly(win) || (win.get_window_type() === Meta.WindowType.NORMAL &&
+        !win.get_transient_for() && !win.skip_taskbar && win.can_minimize());
 }
 
 function maximized(win) {
@@ -79,7 +88,8 @@ function titleRegion(actor, win, scan) {
     const frame = win.get_frame_rect();
     const buffer = win.get_buffer_rect();
     const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-    if (frame.width < 350 * themeScale || frame.height < 180 * themeScale ||
+    if (frame.width < (scan === SINGLE ? 180 : 350) * themeScale ||
+        frame.height < (scan === SINGLE ? 100 : 180) * themeScale ||
         !buffer.width || !buffer.height || !actor.width)
         return null;
 
@@ -99,7 +109,7 @@ async function readTitle(source) {
 }
 
 function activate(win, action) {
-    if (!eligible(win) || Main.overview.visible || Main.sessionMode.isLocked || Main.modalCount)
+    if (!eligible(win) || (singleOnly(win) && action !== 'close') || Main.overview.visible || Main.sessionMode.isLocked || Main.modalCount)
         return;
     if (action === 'close')
         win.delete(global.get_current_time());
@@ -134,7 +144,8 @@ class Buttons {
             width: cover, height: Math.round(height * py),
         });
         // Round inwards at real borders; leave no gap along flat edges.
-        const [left, upper, right, lower] = layout.edges.map((value, i) =>
+        const {shift, edges} = cornerPlacement(layout, scale, maximized(win));
+        const [left, upper, right, lower] = edges.map((value, i) =>
             Math.ceil(value * (i % 2 ? py : px)));
         this.mask = new St.Widget({
             reactive: false, x: left, y: upper,
@@ -142,11 +153,13 @@ class Buttons {
         });
         this.root.add_child(this.mask);
         const size = Math.round(DIAMETER * unit);
-        this.items = ['minimize', maximized(win) ? 'restore' : 'maximize', 'close']
+        const actions = layout.single ? ['close'] :
+            ['minimize', maximized(win) ? 'restore' : 'maximize', 'close'];
+        this.items = actions
             .map((action, i) => {
                 const button = new St.Button({
                     accessible_name: action, reactive: true, track_hover: true,
-                    x: cover - Math.round((3 - i) * pitch), y: 0,
+                    x: cover - Math.round((actions.length - i) * pitch + shift * px), y: 0,
                     width: Math.round(pitch), height: this.root.height,
                 });
                 const circle = new St.Bin({
@@ -261,12 +274,9 @@ class WindowBinding {
         this.removed = removed;
         this.connections = [];
         this.generation = 0;
-        this.startup = startup;
-        this.expiry = startup ? GLib.timeout_add(GLib.PRIORITY_DEFAULT, 8000, () => {
-            this.expiry = 0;
-            this.finishStartup();
-            return GLib.SOURCE_REMOVE;
-        }) : 0;
+        this.startup = false;
+        this.expiry = 0;
+        this.revealTimer = 0;
         this.timer = 0;
         this.buttons = null;
         this.detector = null;
@@ -295,7 +305,40 @@ class WindowBinding {
                 }
             });
         }
+        if (startup) this.beginStartup();
+        else this.refresh();
+    }
+
+    // The tracker can bind a new window before Mutter emits map. Start
+    // here in either order, never when settings change on a visible window.
+    beginStartup() {
+        if (this.started || this.buttons || !eligible(this.win)) return;
+        this.started = true;
+        this.startup = true;
+        this.expiry = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 8000, () => {
+            this.expiry = 0;
+            this.finishStartup();
+            return GLib.SOURCE_REMOVE;
+        });
+        // Clip before the first paint, without changing opacity animations,
+        // client mapping or the texture used by the detector. Never take
+        // ownership of another effect's clip.
+        if (this.actor.has_clip === false && typeof this.actor.get_clip === 'function') {
+            this.actor.set_clip(0, 0, 0, 0);
+            this.revealTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                this.reveal();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
         this.refresh();
+    }
+
+    reveal() {
+        if (!this.revealTimer) return;
+        this.revealTimer = cancel(this.revealTimer);
+        if (!this.actor.is_destroyed() && this.actor.has_clip &&
+            this.actor.get_clip().every(value => value === 0))
+            this.actor.remove_clip();
     }
 
     watch(obj, signal, callback) {
@@ -303,6 +346,7 @@ class WindowBinding {
     }
 
     finishStartup() {
+        this.reveal();
         this.startup = false;
         this.expiry = cancel(this.expiry);
         this.removePlaceholder();
@@ -316,26 +360,32 @@ class WindowBinding {
     // Web views often map an empty surface seconds before the UI arrives.
     // Keep just that blank corner visible until the first usable title crop.
     preview(sample) {
-        if (!sample || this.seenContent)
+        if (!sample)
             return;
         const bg = this.detector.blank;
         if (!bg) {
             this.seenContent = true;
             return;
         }
-        if (this.placeholder)
+        // A splash can briefly draw content then clear the title again.
+        this.seenContent = false;
+        if (this.placeholder && this.previewWidth === this.actor.width)
             return;
+        this.removePlaceholder();
+        this.previewWidth = this.actor.width;
         const {buffer, sx, sy, end, top, scale} = sample.geometry;
         // An expanded search must never enlarge the startup placeholder.
-        const width = Math.min(sample.pixbuf.width, INITIAL.width * scale);
+        const gap = maximized(this.win) ? 0 : Math.round(6 * scale);
+        const span = singleOnly(this.win) ? 32 : INITIAL.width;
+        const width = Math.min(sample.pixbuf.width, span * scale) - gap;
         const height = Math.min(sample.pixbuf.height, INITIAL.height * scale);
         const transform = this.actor.get_child_transform();
         const px = this.actor.width / buffer.width / sx / transform.get_x_scale();
         const py = this.actor.height / buffer.height / sy / transform.get_y_scale();
         this.placeholder = new St.Widget({
-            reactive: false, x: Math.round((end - width) * px),
-            y: Math.round(top * py), width: Math.round(width * px),
-            height: Math.round(height * py),
+            reactive: false, x: Math.round((end - gap - width) * px),
+            y: Math.round((top + gap) * py), width: Math.round(width * px),
+            height: Math.round((height - gap) * py),
             style: 'background-color: rgb(' + bg.join(',') + ');',
         });
         this.actor.add_child(this.placeholder);
@@ -349,7 +399,8 @@ class WindowBinding {
     }
 
     async findTitle(generation) {
-        const scan = this.scan ?? INITIAL;
+        const single = singleOnly(this.win);
+        const scan = single ? SINGLE : this.scan === SINGLE ? INITIAL : this.scan ?? INITIAL;
         let source = titleRegion(this.actor, this.win, scan);
         this.detector ??= new TitleDetector();
         // At most one fallback. Resolve the surface tree again after awaiting
@@ -359,11 +410,12 @@ class WindowBinding {
             if (generation !== this.generation)
                 return null;
             const {scale} = sample.geometry;
-            const layout = this.detector.read(sample.pixbuf, scale);
+            const layout = this.detector.read(sample.pixbuf, scale, single);
             if (layout) {
                 this.scan = fittedScan(layout, scale);
                 return {...sample, layout};
             }
+            if (single) return sample;
             // Keep failed searches at one read per retry. The native byte
             // comparison skips detection until this region changes.
             this.scan = LIMIT;
@@ -384,9 +436,19 @@ class WindowBinding {
         const active = this.actor.mapped && eligible(this.win);
         if (clear || !active) {
             this.scan = INITIAL;
-            this.clear();
+            // Keep a blank cover anchored while a web view changes size
+            // between map and the first populated client buffer.
+            if (active && this.startup && this.placeholder) {
+                const transform = this.actor.get_child_transform();
+                this.placeholder.x += Math.round((this.actor.width - this.previewWidth) /
+                    transform.get_x_scale());
+                this.previewWidth = this.actor.width;
+            } else {
+                this.clear();
+            }
         }
         if (!active) {
+            if (!eligible(this.win)) this.reveal();
             this.detector = null;
             return;
         }
@@ -406,10 +468,9 @@ class WindowBinding {
                     const layout = sample?.layout;
                     if (layout) {
                         const initial = this.startup;
-                        this.finishStartup();
                         const {sx, sy, end, top, themeScale} = sample.geometry;
                         const geometry = [sx, sy, end, top, themeScale, layout.width,
-                            layout.height, layout.inset, ...layout.edges, maximized(this.win)].join('/');
+                            layout.height, layout.inset, layout.clearance, ...layout.edges, maximized(this.win)].join('/');
                         if (this.buttons && this.geometry === geometry) {
                             this.buttons.recolor(layout.bg);
                         } else {
@@ -418,16 +479,18 @@ class WindowBinding {
                                 {layout, ...sample.geometry});
                             this.geometry = geometry;
                         }
+                        this.finishStartup();
                         // Recheck once after client-side fade-in finishes.
                         if (initial)
                             this.refresh(false, 260);
                     } else if (this.startup) {
                         this.preview(sample);
-                        if (this.seenContent && attempt >= 2) {
+                        if (this.placeholder) this.reveal();
+                        if (this.seenContent && attempt >= (this.placeholder ? 3 : 2)) {
                             this.finishStartup();
                             schedule(300, 0);
                         } else if (this.seenContent || (!sample && attempt < 2)) {
-                            schedule([32, 64][attempt], attempt + 1);
+                            schedule([32, 64, 80][attempt], attempt + 1);
                         }
                     } else if (attempt < 2 && delay < 1500) {
                         schedule([300, 800][attempt], attempt + 1);
@@ -437,6 +500,7 @@ class WindowBinding {
                 }).catch(error => {
                     if (generation === this.generation) {
                         this.clear();
+                        this.reveal();
                         console.warn('Unified Window Buttons: ' + error.message);
                     }
                 }).finally(() => {
@@ -476,7 +540,7 @@ export default class UnifiedWindowButtons extends Extension {
         if (Meta.is_wayland_compositor?.() === false)
             return;
         this._bindings = new Map();
-        this._existing = new WeakSet(global.get_window_actors());
+        this._apps = Shell.AppSystem.get_default();
         this._settings = this.getSettings();
         this._tracker = Shell.WindowTracker.get_default();
         this._monitor = Gio.AppInfoMonitor.get();
@@ -493,7 +557,7 @@ export default class UnifiedWindowButtons extends Extension {
         this._changed = this._settings.connect('changed::enabled-apps', () => update());
         this._installed = this._monitor.connect('changed', () => update(true));
         this._tracked = this._tracker.connect('tracked-windows-changed', () => this._syncWindows());
-        this._map = global.window_manager.connect('map', (_, actor) => this._sync(actor));
+        this._map = global.window_manager.connect('map', (_, actor) => this._sync(actor, true));
         update();
         this._context = St.ThemeContext.get_for_stage(global.stage);
         this._theme = this._context.connect('notify::scale-factor', () => {
@@ -508,28 +572,37 @@ export default class UnifiedWindowButtons extends Extension {
                 binding.destroy();
             return;
         }
-        for (const actor of global.get_window_actors())
+        // Reconcile existing bindings and only the selected apps' windows.
+        // The map signal handles newly mapped clients with a WM_CLASS alias.
+        const candidates = new Set(this._bindings.keys());
+        for (const alias of this._selection.enabledAliases) {
+            for (const win of this._apps.lookup_app(alias)?.get_windows() ?? []) {
+                const actor = win.get_compositor_private();
+                if (actor?.mapped) candidates.add(actor);
+            }
+        }
+        for (const actor of candidates)
             this._sync(actor);
     }
 
-    _sync(actor) {
-        if (!this._selection?.enabled.size)
+    _sync(actor, startup = false) {
+        if (!this._selection?.enabled.size || actor.is_destroyed())
             return;
         const win = actor.meta_window;
-        if (!win || win.get_window_type() !== Meta.WindowType.NORMAL || actor.is_destroyed())
-            return;
+        if (!win) return;
         const app = this._tracker.get_window_app(win);
         const desktopId = this._selection.match(app?.get_id(), [
             win.get_gtk_application_id(), win.get_wm_class(), win.get_wm_class_instance(),
         ]);
         const binding = this._bindings.get(actor);
-        if (binding?.desktopId === desktopId)
+        if (binding && binding.desktopId === desktopId) {
+            if (startup) binding.beginStartup();
             return;
+        }
         binding?.destroy();
-        if (desktopId) {
-            this._bindings.set(actor, new WindowBinding(actor, desktopId, !this._existing.has(actor),
+        if (desktopId && supportedType(win)) {
+            this._bindings.set(actor, new WindowBinding(actor, desktopId, startup,
                 a => this._bindings.delete(a)));
-            this._existing.add(actor);
         }
     }
 
@@ -548,6 +621,7 @@ export default class UnifiedWindowButtons extends Extension {
         this._settings = null;
         this._monitor = null;
         this._tracker = null;
+        this._apps = null;
         this._context = null;
     }
 }

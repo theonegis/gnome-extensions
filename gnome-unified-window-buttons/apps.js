@@ -115,6 +115,8 @@ export class Selection {
 
     setEnabled(enabled) {
         this.enabled = new Set(enabled.map(id => this.ids.get(id)).filter(Boolean));
+        this.enabledAliases = [...this.ids].filter(([, id]) => this.enabled.has(id))
+            .map(([alias]) => alias);
     }
 
     match(desktopId, names) {

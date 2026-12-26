@@ -13,6 +13,9 @@ from gi.repository import Gtk, Gdk
 window = Gtk.Window(title='UWBProbe')
 window.set_decorated('--native' in sys.argv)
 window.set_default_size(800, 480)
+if '--login' in sys.argv:
+    window.set_default_size(279, 320)
+    window.set_resizable(False)
 area = Gtk.DrawingArea()
 area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
 light = True
@@ -24,12 +27,23 @@ def draw(widget, cr):
     cr.set_source_rgb(*([0.94 if light else 0.12] * 3))
     cr.paint()
     cr.set_source_rgb(*([0.12 if light else 0.94] * 3))
+    if '--unknown' in sys.argv:
+        cr.rectangle(right - 26, 14, 12, 12)
+        cr.fill()
+        return
+    if '--corner' in sys.argv:
+        cr.translate(12, 0)
     if '--wide' in sys.argv:
         cr.translate(-211, 24)
     cr.set_line_width(1.5)
-    cr.move_to(right - 105, 20)
-    cr.line_to(right - 95, 20)
-    cr.rectangle(right - 65, 15, 10, 10)
+    if '--login' in sys.argv:
+        cr.translate(11, 0)
+        cr.arc(right - 64, 20, 7, 0, 6.283)
+        cr.stroke()
+    else:
+        cr.move_to(right - 105, 20)
+        cr.line_to(right - 95, 20)
+        cr.rectangle(right - 65, 15, 10, 10)
     cr.move_to(right - 25, 15)
     cr.line_to(right - 15, 25)
     cr.move_to(right - 15, 15)

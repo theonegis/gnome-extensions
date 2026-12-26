@@ -2,7 +2,7 @@
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {Selection} from '../apps.js';
-import {LIMIT, fittedScan, blankTitle, TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
+import {cornerPlacement, LIMIT, fittedScan, blankTitle, TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
 
 function check(condition, message) {
     if (!condition)
@@ -170,3 +170,31 @@ blank.new_subpixbuf(0, 15, 5, 1).fill(0xffffffff);
 check(!blankTitle(blank), 'partial button at crop boundary');
 blank.fill(0x20212200);
 check(!blankTitle(blank), 'transparent surface');
+
+for (const scale of [1, 1.5, 2]) {
+    const near = detect(strip({pitch: 32, barHeight: 40, inset: 1}, scale), scale);
+    const {shift, edges} = cornerPlacement(near, scale, false);
+    check(shift === 4 * scale, 'Move close control inward');
+    check(edges[1] >= 4 * scale && edges[2] + near.inset >= 6 * scale &&
+        edges[2] + near.inset < near.clearance, 'Keep corner clear without revealing close');
+    check(!cornerPlacement(near, scale, true).shift, 'Maximized controls moved');
+    const far = detect(strip({pitch: 32, barHeight: 40, inset: 13}, scale), scale);
+    check(cornerPlacement(far, scale, false).edges === far.edges, 'Unnecessary trim');
+}
+
+for (const scale of [1, 1.5, 2]) {
+    const login = {pitch: 44, barHeight: 40, inset: 0};
+    const onlyClose = options => {
+        const data = strip(login, scale, options);
+        const pixels = data.get_pixels();
+        for (let y = 0; y < data.height; y++)
+            pixels.fill(255, y * data.rowstride, y * data.rowstride + (data.width - 40 * scale) * 4);
+        return data;
+    };
+    const bar = onlyClose();
+    check(!detect(bar, scale), 'Never downgrade ordinary windows');
+    const close = detect(bar, scale, true);
+    check(close?.single && close.width === 32 * scale, 'Single close');
+    check(!detect(onlyClose({wrong: true}), scale, true), 'Partial cross');
+    check(!detect(strip(login, scale), scale, true), 'Three controls treated as close');
+}

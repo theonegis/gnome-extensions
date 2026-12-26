@@ -144,6 +144,28 @@ export default class SmokeTest extends Extension {
         layered.force_exit();
         await wait(500);
 
+        // Observe every painted frame, including the first one after map.
+        const firstFrames = async (...args) => {
+            let exposed = 0, covered = 0;
+            const id = global.stage.connect('after-paint', () => {
+                const a = find();
+                if (!a?.mapped || !a.get_paint_opacity() || (a.has_clip && a.get_clip().every(v => v === 0)))
+                    return;
+                const b = ext.stateObj._bindings.get(a);
+                if (b?.buttons?.root.mapped || b?.placeholder?.mapped) covered++;
+                else exposed++;
+            });
+            const client = launch(...args);
+            await wait(1100);
+            global.stage.disconnect(id);
+            console.log('UWB first frames', args.join(), exposed, covered);
+            client.force_exit();
+            await wait(400);
+            check(covered && !exposed, 'Native controls visible at startup ' + args.join());
+        };
+        await firstFrames('--login');
+        await firstFrames('--wide');
+
         const wide = launch('--wide');
         await wait(1900);
         const target = find();
@@ -156,6 +178,51 @@ export default class SmokeTest extends Extension {
         check(binding.scan.width < 384 && binding.scan.height < 112, 'Crop did not shrink');
         wide.force_exit();
         await wait(500);
+
+        const corner = launch('--corner');
+        await wait(1700);
+        const near = find();
+        const group = ext.stateObj._bindings.get(near)?.buttons;
+        check(group, 'Near-edge buttons not found');
+        const bounds = near.meta_window.get_frame_rect();
+        const right = bounds.x + bounds.width;
+        const [mx, my] = group.mask.get_transformed_position();
+        check(mx + group.mask.get_transformed_size()[0] <= right - 6 * SCALE &&
+            my >= bounds.y + 4 * SCALE, 'Mask intrudes into upper right corner');
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), right - 35 * SCALE,
+            bounds.y + 20 * SCALE);
+        await wait(200);
+        check(group.index === 2, 'Close hit target did not move with the icon');
+        corner.force_exit();
+        await wait(500);
+
+        settings.set_strv('enabled-apps', []);
+        const login = launch('--login');
+        await wait(1400);
+        const small = find();
+        check(small && !ext.stateObj._bindings.has(small), 'Unselected login sampled');
+        settings.set_strv('enabled-apps', ['uwb-sample.desktop']);
+        await wait(1200);
+        const close = ext.stateObj._bindings.get(small)?.buttons;
+        check(close?.items.length === 1, 'Expected just close');
+        const box = small.meta_window.get_frame_rect();
+        const edge = box.x + box.width;
+        check(close.root.get_transformed_position()[0] > edge - 50 * SCALE, 'Settings covered');
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), edge - 22 * SCALE, box.y + 20 * SCALE);
+        await wait(200);
+        check(close.index === 0, 'Close hover');
+        pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.PRESSED);
+        pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.RELEASED);
+        await wait(750);
+        check(!global.get_window_actors().includes(small), 'Login close failed');
+
+        const unknown = launch('--unknown');
+        await wait(1100);
+        const unsupported = find();
+        check(unsupported?.mapped && !unsupported.has_clip &&
+            !ext.stateObj._bindings.get(unsupported)?.buttons, 'Unsupported window stayed hidden');
+        unknown.force_exit();
+        await wait(450);
 
         const native = launch('--native');
         for (let i = 0; i < 30 && !find(); i++)
