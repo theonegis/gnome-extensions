@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -45,7 +46,8 @@ export default class MoveCursorExtension extends Extension {
             return;
 
         const [targetX, targetY] = monitorCenter(monitors[next]);
-        global.stage.context.get_backend().get_default_seat().warp_pointer(targetX, targetY);
+        const backend = global.stage.context?.get_backend() ?? Clutter.get_default_backend();
+        backend.get_default_seat().warp_pointer(targetX, targetY);
     }
 
     disable() {

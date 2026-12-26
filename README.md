@@ -20,7 +20,7 @@ cd gnome-extentions-aggregation
 
 按方向快捷键，把鼠标光标移到相邻屏幕的中心。默认是 Super + Ctrl + 方向键。当前屏幕按光标所在屏幕计算，不循环绕回，锁屏中不可用。
 
-依赖：GNOME Shell 50、GJS、GLib schema 工具、make、unzip。
+依赖：GNOME Shell 46–51、GJS、GLib schema 工具、make、unzip。
 
 ```sh
 cd gnome-move-cursor-among-monitors

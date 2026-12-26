@@ -1,6 +1,6 @@
 # Move Cursor Among Monitors
 
-GNOME Shell 50 扩展：按方向快捷键，将鼠标光标移到相邻屏幕的中心。
+GNOME Shell 46–51 扩展：按方向快捷键，将鼠标光标移到相邻屏幕的中心。
 
 | 默认快捷键 | 动作 |
 | --- | --- |
@@ -17,7 +17,7 @@ GNOME Shell 50 扩展：按方向快捷键，将鼠标光标移到相邻屏幕�
 
 ## 本地安装
 
-依赖：GNOME Shell 50、GJS、GLib schema 工具、make、unzip。
+依赖：GNOME Shell 46–51、GJS、GLib schema 工具、make、unzip。
 Fedora 开发环境通常已包含这些组件。
 
 ```sh
