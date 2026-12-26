@@ -45,24 +45,47 @@ function sample(image, monitor, geom, style) {
   const h = style === 'stretched' ? monitor.height : height * ratio
   const clamp = (v, max) => Math.max(0, Math.min(max - 1, Math.floor(v)))
   const {x, y, w: pw, h: ph, vertical} = geom
-  return Array.from({length: 17}, (_, i) => {
-    const cx = x + pw * (vertical ? 0.5 : i / 16) - monitor.x
-    const cy = y + ph * (vertical ? i / 16 : 0.5) - monitor.y
+  // Look into the desktop from the panel edge. Never let clamping turn
+  // half the sample area into copies of a single dark edge pixel.
+  const cross = vertical ? x + pw / 2 - monitor.x : y + ph / 2 - monitor.y
+  const extent = vertical ? monitor.width : monitor.height
+  const inward = (cross < extent / 2 ? 1 : -1) * extent * 0.03
+  const step = (vertical ? monitor.height : monitor.width) / 40
+  return Array.from({length: 33}, (_, i) => {
+    const along = vertical ? y - monitor.y + ph * i / 32 : x - monitor.x + pw * i / 32
     const rgb = [0, 0, 0]
     let total = 0
-    for (let j = -5; j <= 5; j++) {
-      for (let k = -5; k <= 5; k++) {
-        const dx = (cx + j * monitor.width / 40 - monitor.width / 2) / w
-        const dy = (cy + k * monitor.height / 40 - monitor.height / 2) / h
+    for (let j = -4; j <= 4; j++) {
+      const u = along + j * step
+      if (u < 0 || u > step * 40) continue
+      for (let k = 0; k < 8; k++) {
+        const v = cross + k * inward
+        const dx = ((vertical ? v : u) - monitor.width / 2) / w
+        const dy = ((vertical ? u : v) - monitor.height / 2) / h
         const pos = clamp((0.5 + dy) * height, height) * rowstride +
           clamp((0.5 + dx) * width, width) * channels
-        const weight = (6 - Math.abs(j)) * (6 - Math.abs(k))
+        const weight = (5 - Math.abs(j)) * (9 - k)
         for (let c = 0; c < 3; c++) rgb[c] += pixels[pos + c] * weight
         total += weight
       }
     }
-    return rgb.map(v => v / total)
+    return rgb.map(v => v / (total || 1))
   })
+}
+
+function luma([r, g, b]) {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+// Compress extreme brightness without washing out the local wallpaper hue.
+function tintColor(color, theme, tint) {
+  const gray = luma(color)
+  const mixed = color.map((v, c) =>
+    theme[c] * tint + (v + 0.25 * (v - gray)) * (1 - tint))
+  const light = luma(mixed)
+  const shift = luma(theme) >= 128
+    ? Math.max(0, 165 - light) : Math.min(0, 85 - light)
+  return mixed.map(v => Math.max(0, Math.min(255, v + shift)) / 255)
 }
 
 export class Mica {
@@ -113,7 +136,7 @@ export class Mica {
   }
 
   update(theme, opacity) {
-    const tint = 0.60 + 0.36 * opacity
+    const tint = 0.30 + 0.46 * opacity
     if (this.tint === tint && this.theme?.[0] === theme.red &&
         this.theme[1] === theme.green && this.theme[2] === theme.blue) return
     this.theme = [theme.red, theme.green, theme.blue]
@@ -146,7 +169,7 @@ export class Mica {
     }
     const colors = this.palette
     colors.forEach((color, i) => {
-      const rgb = color.map((v, c) => (this.theme[c] * this.tint + v * (1 - this.tint)) / 255)
+      const rgb = tintColor(color, this.theme, this.tint)
       gradient.addColorStopRGB(i / (colors.length - 1), ...rgb)
     })
     const cr = this.area.get_context()
