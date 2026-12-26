@@ -11,7 +11,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {relativeRect, titleSource} from './surfaces.js';
 import {installedApps, Selection} from './apps.js';
-import {detect, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+import {TitleDetector, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
 
 function eligible(win) {
     if (!win || win.decorated !== false || win.get_window_type() !== Meta.WindowType.NORMAL ||
@@ -75,7 +75,7 @@ function windowLayers(actor, buffer) {
 }
 
 // Only read the title-bar region from the selected client's own texture.
-async function readControls(actor, win) {
+async function readTitle(actor, win) {
     const frame = win.get_frame_rect();
     const buffer = win.get_buffer_rect();
     const themeScale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -91,8 +91,7 @@ async function readControls(actor, win) {
     try {
         const pixbuf = await Shell.Screenshot.composite_to_stream(
             texture, x, y, width, height, 1, null, 0, 0, 1, stream);
-        const layout = detect(pixbuf, geometry.scale);
-        return layout ? {layout, ...geometry} : null;
+        return {pixbuf, geometry};
     } finally {
         stream.close(null);
     }
@@ -171,7 +170,63 @@ class Buttons {
             });
         this.recolor(bg);
         actor.add_child(this.root);
-        this.root.opacity = actor.get_first_child()?.opacity ?? 255;
+        this.actor = actor;
+        this.syncBackdrop();
+    }
+
+    syncBackdrop() {
+        const children = this.actor.get_children();
+        // Blur my Shell's static layer is a sibling behind the client. A
+        // dynamic capture cannot be cloned here: it would sample the client.
+        const source = children.find(c => c.name === 'bms-application-blurred-widget' &&
+            typeof c.paintBlur === 'function');
+        const client = source && children.find(c => c !== source && !(c instanceof St.Widget));
+        if (this.source === source && this.client === client)
+            return;
+        this.detachBackdrop();
+        if (!source || !client)
+            return;
+
+        // Cover the original glyphs with the *same* pre-blurred pixels first,
+        // then blend the title colour once, at the client's opacity. Do not
+        // composite a translucent mask directly on top of the native glyphs.
+        this.client = client;
+        this.source = source;
+        const {x, y, width, height} = this.mask;
+        const clip = new St.Widget({x, y, width, height, clip_to_allocation: true});
+        const clone = new Clutter.Clone({
+            source, translation_x: -this.root.x - x, translation_y: -this.root.y - y,
+        });
+        for (const property of ['x', 'y', 'scale-x', 'scale-y'])
+            source.bind_property(property, clone, property, GObject.BindingFlags.SYNC_CREATE);
+        clip.add_child(clone);
+        this.root.insert_child_at_index(clip, 0);
+        this.backdrop = clip;
+        // BMS sets opacity on every direct child, even our overlay. Only
+        // its solid colour layer should be translucent, never the backdrop.
+        this.opacityId = this.root.connect('notify::opacity', () => {
+            if (this.root.opacity !== 255)
+                this.root.opacity = 255;
+        });
+        this.root.opacity = 255;
+        const sync = () => {
+            clip.visible = source.visible && client.opacity < 255;
+            this.mask.opacity = clip.visible ? client.opacity : 255;
+        };
+        this.clientId = client.connect('notify::opacity', sync);
+        this.visibleId = source.connect('notify::visible', sync);
+        sync();
+    }
+
+    detachBackdrop() {
+        if (!this.backdrop)
+            return;
+        this.root.disconnect(this.opacityId);
+        this.client.disconnect(this.clientId);
+        this.source.disconnect(this.visibleId);
+        this.backdrop.destroy();
+        this.backdrop = this.client = this.source = null;
+        this.mask.opacity = 255;
     }
 
     recolor(bg) {
@@ -191,6 +246,7 @@ class Buttons {
     }
 
     destroy() {
+        this.detachBackdrop();
         this.root.destroy();
     }
 }
@@ -205,11 +261,14 @@ class WindowBinding {
         this.generation = 0;
         this.timer = 0;
         this.buttons = null;
+        this.detector = null;
         this.watch(actor, 'destroy', () => this.destroy());
         this.watch(this.win, 'unmanaged', () => this.destroy());
         for (const signal of ['notify::decorated', 'notify::fullscreen',
             'notify::maximized-horizontally', 'notify::maximized-vertically', 'size-changed'])
             this.watch(this.win, signal, () => this.refresh());
+        for (const signal of ['child-added', 'child-removed'])
+            this.watch(actor, signal, () => this.buttons?.syncBackdrop());
         this.watch(actor, 'notify::mapped', () => this.refresh());
         this.watch(this.win, 'notify::appears-focused', () => this.refresh(false));
         // A private app theme can change without a desktop setting change.
@@ -228,8 +287,9 @@ class WindowBinding {
     }
 
     clear() {
-        this.buttons?.destroy();
+        const buttons = this.buttons;
         this.buttons = null;
+        buttons?.destroy();
     }
 
     refresh(clear = true, delay = 90) {
@@ -238,27 +298,35 @@ class WindowBinding {
         const active = this.actor.mapped && eligible(this.win);
         if (clear || !active)
             this.clear();
-        if (!active)
+        if (!active) {
+            this.detector = null;
             return;
+        }
 
         const schedule = (ms, attempt) => {
             this.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
                 this.timer = 0;
                 this.pending = generation;
-                readControls(this.actor, this.win).then(sample => {
+                readTitle(this.actor, this.win).then(sample => {
                     if (generation !== this.generation)
                         return;
                     if (!this.actor.mapped || !eligible(this.win)) {
                         this.clear();
-                    } else if (sample) {
-                        const {layout, sx, sy, end, top, themeScale} = sample;
+                        this.detector = null;
+                        return;
+                    }
+                    this.detector ??= new TitleDetector();
+                    const layout = sample && this.detector.read(sample.pixbuf, sample.geometry.scale);
+                    if (layout) {
+                        const {sx, sy, end, top, themeScale} = sample.geometry;
                         const geometry = [sx, sy, end, top, themeScale, layout.width,
                             layout.height, layout.inset, maximized(this.win)].join('/');
                         if (this.buttons && this.geometry === geometry) {
                             this.buttons.recolor(layout.bg);
                         } else {
                             this.clear();
-                            this.buttons = new Buttons(this.actor, this.win, sample);
+                            this.buttons = new Buttons(this.actor, this.win,
+                                {layout, ...sample.geometry});
                             this.geometry = geometry;
                         }
                     } else if (attempt < 2 && delay < 1500) {
@@ -290,6 +358,7 @@ class WindowBinding {
             obj.disconnect(id);
         this.connections = [];
         this.clear();
+        this.detector = null;
         this.removed(this.actor);
         this.actor = null;
         this.win = null;
@@ -306,12 +375,18 @@ export default class UnifiedWindowButtons extends Extension {
         this._settings = this.getSettings();
         this._tracker = Shell.WindowTracker.get_default();
         this._monitor = Gio.AppInfoMonitor.get();
-        const update = () => {
-            this._selection = new Selection(installedApps(), this._settings.get_strv('enabled-apps'));
+        const update = (reload = false) => {
+            const enabled = this._settings.get_strv('enabled-apps');
+            if (!enabled.length)
+                this._selection = null;
+            else if (reload || !this._selection)
+                this._selection = new Selection(installedApps(), enabled);
+            else
+                this._selection.setEnabled(enabled);
             this._syncWindows();
         };
-        this._changed = this._settings.connect('changed::enabled-apps', update);
-        this._installed = this._monitor.connect('changed', update);
+        this._changed = this._settings.connect('changed::enabled-apps', () => update());
+        this._installed = this._monitor.connect('changed', () => update(true));
         this._tracked = this._tracker.connect('tracked-windows-changed', () => this._syncWindows());
         this._map = global.window_manager.connect('map', (_, actor) => this._sync(actor));
         update();
@@ -323,11 +398,18 @@ export default class UnifiedWindowButtons extends Extension {
     }
 
     _syncWindows() {
+        if (!this._selection?.enabled.size) {
+            for (const binding of this._bindings.values())
+                binding.destroy();
+            return;
+        }
         for (const actor of global.get_window_actors())
             this._sync(actor);
     }
 
     _sync(actor) {
+        if (!this._selection?.enabled.size)
+            return;
         const win = actor.meta_window;
         if (!win || win.get_window_type() !== Meta.WindowType.NORMAL || actor.is_destroyed())
             return;

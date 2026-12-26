@@ -25,15 +25,8 @@ export function fillPicker(window, settings) {
     });
     header.add(search);
     page.add(header);
-    const defaults = new Set(settings.get_default_value('enabled-apps').deepUnpack());
-    const known = new Adw.PreferencesGroup({title: label('默认开启', 'Enabled by default')});
-    const others = new Adw.PreferencesGroup({
-        title: label('其他应用', 'Other apps'),
-        description: label('自动识别右上角的最小化、最大化或还原、关闭按钮。',
-            'Detects minimize, maximize or restore, and close controls in the upper right.'),
-    });
-    page.add(known);
-    page.add(others);
+    const group = new Adw.PreferencesGroup();
+    page.add(group);
     const empty = new Gtk.Label({
         label: label('没有匹配的应用', 'No matching apps'),
         css_classes: ['dim-label'], margin_top: 24,
@@ -43,30 +36,28 @@ export function fillPicker(window, settings) {
     const rows = [];
     const filter = () => {
         const query = search.text.trim().toLocaleLowerCase();
-        const visible = new Set();
-        for (const {row, group} of rows) {
+        let visible = false;
+        for (const {row} of rows) {
             row.visible = row.title.toLocaleLowerCase().includes(query);
             if (row.visible)
-                visible.add(group);
+                visible = true;
         }
-        known.visible = visible.has(known);
-        others.visible = visible.has(others);
-        empty.visible = !visible.size;
+        group.visible = visible;
+        empty.visible = !visible;
     };
     const sync = () => {
         const enabled = new Set(settings.get_strv('enabled-apps'));
-        for (const {id, row} of rows)
-            row.active = enabled.has(id);
+        for (const {ids, row} of rows)
+            row.active = ids.some(id => enabled.has(id));
     };
     const rebuild = () => {
-        for (const {row, group} of rows)
+        for (const {row} of rows)
             group.remove(row);
         rows.length = 0;
         const apps = installedApps().sort((a, b) =>
-            a.get_display_name().localeCompare(b.get_display_name()));
-        for (const app of apps) {
+            a.app.get_display_name().localeCompare(b.app.get_display_name()));
+        for (const {app, ids} of apps) {
             const id = app.get_id();
-            const group = defaults.has(id) ? known : others;
             const row = new Adw.SwitchRow({
                 title: app.get_display_name(), use_markup: false,
             });
@@ -74,16 +65,16 @@ export function fillPicker(window, settings) {
             row.add_prefix(new Gtk.Image({gicon: icon, pixel_size: 32}));
             row.connect('notify::active', () => {
                 const enabled = new Set(settings.get_strv('enabled-apps'));
-                if (row.active === enabled.has(id))
+                if (row.active === ids.some(alias => enabled.has(alias)))
                     return;
                 if (row.active)
                     enabled.add(id);
                 else
-                    enabled.delete(id);
+                    ids.forEach(alias => enabled.delete(alias));
                 settings.set_strv('enabled-apps', [...enabled]);
             });
             group.add(row);
-            rows.push({id, row, group});
+            rows.push({ids, row});
         }
         sync();
         filter();

@@ -2,7 +2,7 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.unified-window-buttons" path="/org/gnome/shell/extensions/unified-window-buttons/">
     <key name="enabled-apps" type="as">
-      <default>['chatgpt.desktop', 'codex.desktop', 'com.openai.codex.desktop', 'com.rokartur.rscode.desktop', 'wechat.desktop', 'com.tencent.wechat.desktop']</default>
+      <default>[]</default>
       <summary>Desktop IDs allowed to use unified window buttons</summary>
     </key>
   </schema>

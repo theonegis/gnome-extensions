@@ -13,6 +13,7 @@ schemas/gschemas.compiled: $(SCHEMA)
 test: schemas/gschemas.compiled
 	gjs -m tests/controls.js
 	gjs -m tests/surfaces.js
+	gjs -m tests/apps.js
 
 test-prefs: schemas/gschemas.compiled
 	GDK_BACKEND=x11 GIO_USE_VFS=local GTK_A11Y=none GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR=$(CURDIR)/schemas xvfb-run -a env DBUS_SESSION_BUS_ADDRESS=disabled: gjs -m tests/prefs.js

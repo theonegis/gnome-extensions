@@ -27,9 +27,11 @@ fillPicker(window, settings);
 const widgets = [...children(window)];
 const rows = widgets.filter(w => w instanceof Adw.SwitchRow);
 const search = widgets.find(w => w instanceof Gtk.SearchEntry);
-const apps = installedApps();
-assert(rows.length === apps.length, 'One row per visible launcher');
+const apps = installedApps().map(group => group.app);
+assert(rows.length === apps.length, 'One row per installed GUI application');
 const titles = rows.map(row => row.title);
+assert(settings.get_strv('enabled-apps').length === 0 && rows.every(r => !r.active), 'Default must be opt-in');
+assert(new Set(titles.map(t => t.trim().toLowerCase())).size === rows.length, 'Duplicate app names');
 assert(JSON.stringify(titles.sort()) === JSON.stringify(apps.map(a => a.get_display_name()).sort()),
     'App names must come directly from the system');
 const app = apps.find(a => a.get_id() === 'chatgpt.desktop') ?? apps[0];
@@ -44,5 +46,5 @@ assert(settings.get_strv('enabled-apps').includes(app.get_id()) !== before.inclu
     'Switch did not update settings');
 settings.set_strv('enabled-apps', before);
 assert(row.active === before.includes(app.get_id()), 'External settings change did not update row');
-print(rows.length, 'installed apps;', rows.filter(r => r.active).map(r => r.title).join(', '));
+print(rows.length, 'unique GUI applications, all off by default');
 window.close();

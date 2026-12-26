@@ -176,3 +176,25 @@ export function palette(bg) {
         pressed: 'rgba(' + fg + ',0.20)',
     };
 }
+
+// A repaint can be anywhere in the client (video, blinking caret, etc.).
+// Compare the bounded title crop in native code before scanning it in JS.
+export class TitleDetector {
+    read(pixbuf, scale) {
+        const {width, height, rowstride, n_channels: channels} = pixbuf;
+        const pixels = pixbuf.read_pixel_bytes();
+        if (this.scale === scale && this.width === width && this.height === height &&
+            this.stride === rowstride && this.channels === channels && this.pixels.equal(pixels))
+            return this.layout;
+
+        const layout = detect(pixbuf, scale);
+        this.pixels = pixels;
+        this.scale = scale;
+        this.width = width;
+        this.height = height;
+        this.channels = channels;
+        this.stride = rowstride;
+        this.layout = layout;
+        return layout;
+    }
+}

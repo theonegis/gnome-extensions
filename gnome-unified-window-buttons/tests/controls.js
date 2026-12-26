@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import GLib from 'gi://GLib';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import {Selection} from '../apps.js';
-import {detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
+import {TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
 
 function check(condition, message) {
     if (!condition)
@@ -73,7 +75,7 @@ for (const [pitch, barHeight, inset] of [
 }
 check(palette([20, 25, 30]).hover !== palette([235, 238, 240]).hover, 'Contrast');
 
-const app = (id, wm) => ({get_id: () => id, get_startup_wm_class: () => wm});
+const app = (id, wm) => ({app: {get_id: () => id}, ids: [id], classes: [id.slice(0, -8), wm]});
 const apps = [app('chatgpt.desktop'), app('a.desktop', 'shared'), app('b.desktop', 'shared')];
 const selection = new Selection(apps, ['chatgpt.desktop', 'a.desktop', 'removed.desktop']);
 check(selection.match(null, ['ChatGPT']) === 'chatgpt.desktop', 'Class fallback');
@@ -82,4 +84,19 @@ check(!selection.match('b.desktop', ['ChatGPT']), 'Explicit disabled launcher wi
 check(!selection.match(null, ['shared']), 'Ambiguous class');
 check(!selection.match('removed.desktop', ['chatgpt']), 'Uninstalled launcher');
 check(!new Selection(apps, []).match('chatgpt.desktop', ['ChatGPT']), 'All off');
+// Different client frames may carry identical pixels. Reuse the result only
+// while both the full sample and the texture scale are unchanged.
+const detector = new TitleDetector();
+const sample = (spec, options) => {
+    const p = strip(spec, 2, options);
+    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(p.get_pixels()),
+        GdkPixbuf.Colorspace.RGB, true, 8, p.width, p.height, p.rowstride);
+};
+const spec = {pitch: 32, barHeight: 32, inset: 8};
+const layout = detector.read(sample(spec), 2);
+check(layout && detector.read(sample(spec), 2) === layout, 'Re-scanned identical title');
+check(!detector.read(sample(spec), 1), 'Stale layout after scaling');
+check(detector.read(sample(spec), 2), 'Did not recover after scaling');
+check(!detector.read(sample(spec, {extra: true}), 2), 'Missed a new overlay');
+check(detector.read(sample({...spec, inset: 20}), 2)?.inset === 40, 'Stale right edge');
 print('Button detection, contrast and app selection passed');
