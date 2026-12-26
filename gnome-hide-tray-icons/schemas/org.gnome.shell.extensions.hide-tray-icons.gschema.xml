@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="hide-tray-icons">
+  <schema id="org.gnome.shell.extensions.hide-tray-icons" path="/org/gnome/shell/extensions/hide-tray-icons/">
+    <key name="hidden-apps" type="as">
+      <default>[]</default>
+      <summary>Hidden tray apps</summary>
+      <description>
+        List of app identifiers whose panel icons should be hidden.
+        Matching is case-insensitive substring against title, id, unique-id and wm_class.
+      </description>
+    </key>
+    <key name="match-mode" type="s">
+      <default>"substring"</default>
+      <summary>Matching mode</summary>
+      <description>"substring" or "exact".</description>
+    </key>
+    <key name="known-apps" type="s">
+      <default>"[]"</default>
+      <summary>Known tray apps (JSON)</summary>
+      <description>One record per installed tray app with its desktop file ID and stable tray names.</description>
+    </key>
+  </schema>
+</schemalist>

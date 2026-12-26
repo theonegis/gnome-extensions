@@ -1,0 +1,16 @@
+{
+    "uuid": "hide-tray-icons@tanzhenyu",
+    "name": "Hide Tray Icons",
+    "description": "Selectively hide tray icons by app name. Shows a friendly icon+name list; rules use stable names that survive re-login.",
+    "shell-version": [
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "50",
+        "51"
+    ],
+    "settings-schema": "org.gnome.shell.extensions.hide-tray-icons",
+    "version": 5
+}
