@@ -11,6 +11,7 @@ export const DEFAULT_PARAMS = {
     corner_radius: 0,
     corners_top: true,
     corners_bottom: true,
+    top_edge_only: false,
     rim_width: 4.8,
     reach: 0,
     rgb_fringing: 0.13,
@@ -78,6 +79,10 @@ export const REFRACTION_EFFECT_META = {
         corners_bottom: GObject.ParamSpec.boolean(
             'corners_bottom', 'Round bottom corners', 'Round bottom corners',
             GObject.ParamFlags.READWRITE, DEFAULT_PARAMS.corners_bottom
+        ),
+        top_edge_only: GObject.ParamSpec.boolean(
+            'top_edge_only', 'Top edge only', 'Refract and light only the top edge',
+            GObject.ParamFlags.READWRITE, DEFAULT_PARAMS.top_edge_only
         ),
         rim_width: doubleProperty(
             'rim_width', 'Rim Width', 'Refraction rim width',

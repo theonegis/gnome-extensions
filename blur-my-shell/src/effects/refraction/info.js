@@ -37,6 +37,11 @@ export function get_refraction_effects(_) {
                     big_increment: 10.,
                     digits: 0
                 },
+                top_edge_only: {
+                    name: _("Top edge only"),
+                    description: _("Keep refraction and rim lighting along the top edge and leave the sides and bottom flat."),
+                    type: "boolean"
+                },
                 rim_width: {
                     name: _("Rim spread"),
                     description: _("How far the refraction eases inward from the glass edge."),

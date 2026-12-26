@@ -21,6 +21,7 @@ uniform float refraction_style;
 uniform float corner_radius;
 uniform int corners_top;
 uniform int corners_bottom;
+uniform int top_edge_only;
 uniform float rim_width;
 uniform float reach;
 uniform float rgb_fringing;
@@ -362,7 +363,8 @@ void main() {
     float glassThickness = max(0.5, edge_size * 0.55 * falloff);
 
     bool nearlySquare = abs(W - H) < max(4.0, shortestSide * 0.035);
-    bool useCircularSurface = corners_top != 0 && corners_bottom != 0
+    bool topOnly = top_edge_only != 0;
+    bool useCircularSurface = !topOnly && corners_top != 0 && corners_bottom != 0
         && nearlySquare && R >= shortestSide * 0.5 - 0.5;
 
     EdgeInfo edge = estimateAnalyticEdge(glassPx, halfSize, roundingRadius, actorPx);
@@ -395,12 +397,18 @@ void main() {
         refractionBand = rimRadius;
     } else {
         float rimRadius = max(1.0, bezel * 0.35 * max(1.0, rim_width));
-rimRadius = min(rimRadius, shortestSide * 0.5);
+        rimRadius = min(rimRadius, shortestSide * 0.5);
         if (R > 0.0 && (corners_top != 0 || corners_bottom != 0))
             rimRadius = min(rimRadius, max(1.0, R));
         refractionBand = rimRadius;
-        if (roundingRadius == 0.0 && distFromSide < refractionBand)
+        // Keep the surface mask, but measure the lens and rim from the top
+        // line across the entire width, including both ends of the panel.
+        if (topOnly) {
+            distFromSide = max(glassPx.y, 0.0);
+            dir = vec2(0.0, -1.0);
+        } else if (roundingRadius == 0.0 && distFromSide < refractionBand) {
             dir = sharpCornerDir(glassPx, glassSize, refractionBand);
+        }
     }
 
     // The reach widens the bend past the rim band, which the corner radius
@@ -410,7 +418,7 @@ rimRadius = min(rimRadius, shortestSide * 0.5);
     float lensThickness = glassThickness * lensBand / refractionBand;
     float lensDist = distFromSide;
     vec2 lensDir = dir;
-    if (!useCircularSurface && lensBand > refractionBand && distFromSide < lensBand) {
+    if (!topOnly && !useCircularSurface && lensBand > refractionBand && distFromSide < lensBand) {
         if (roundingRadius == 0.0) {
             lensDir = sharpCornerDir(glassPx, glassSize, lensBand);
         } else {
@@ -423,7 +431,7 @@ rimRadius = min(rimRadius, shortestSide * 0.5);
     }
     float edgeBand = clamp(1.0 - (lensDist / lensBand), 0.0, 1.0);
 
-if (!useCircularSurface && (roundingRadius == 0.0 || R < shortestSide * 0.45)
+    if (!useCircularSurface && (topOnly || roundingRadius == 0.0 || R < shortestSide * 0.45)
         && distFromSide >= lensBand) {
         vec4 sourceSample = sampleGlassBackdrop(actorUV);
         vec2 flatUV = backdropSampleUV(actorUV, vec2(0.0));
@@ -504,7 +512,7 @@ if (!useCircularSurface && (roundingRadius == 0.0 || R < shortestSide * 0.45)
     // Thin dark border on the straight side edges (the pair perpendicular to
     // the glare axis). It starts after the glare tail ends and thins in
     // gradually, so the glare keeps its tapering through the corners.
-    if (edge_shadow > 0.001) {
+    if (!topOnly && edge_shadow > 0.001) {
         float scale = max(scale_factor, 1.0);
         float borderTaper = step(0.5, litDir.x) *
                             smoothstep(glareTail - BORDER_FADE_LEAD * scale,

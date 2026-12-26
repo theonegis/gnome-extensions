@@ -147,6 +147,18 @@ const RefractionEffectClass = utils.IS_IN_PREFERENCES ? null : class RefractionE
             }
         }
 
+        get top_edge_only() {
+            return this._top_edge_only;
+        }
+
+        set top_edge_only(value) {
+            const enabled = Boolean(value);
+            if (this._top_edge_only !== enabled) {
+                this._top_edge_only = enabled;
+                uniforms.set_uniform(this, 'top_edge_only', enabled ? 1 : 0);
+            }
+        }
+
         set rim_width(value) {
             const rim_width = utils.clamp(value, 1, 6.5, DEFAULT_PARAMS.rim_width);
             if (this._rim_width !== rim_width) {

@@ -10,6 +10,7 @@ const INTEGRAL_UNIFORMS = new Set([
     'operation',
     'straight_corners',
     'texture_repeat',
+    'top_edge_only',
     'octaves',
     'vapor_octaves',
 ]);
