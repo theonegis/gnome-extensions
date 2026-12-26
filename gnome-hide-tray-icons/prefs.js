@@ -7,6 +7,7 @@ import Gio from 'gi://Gio';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import {addIndicatorPages} from './indicator/prefs.js';
 import {TrayHistory, orderedTrayApps, moveApp} from './trayApps.js';
 
 export default class HideTrayIconsPrefs extends ExtensionPreferences {
@@ -14,8 +15,11 @@ export default class HideTrayIconsPrefs extends ExtensionPreferences {
         const settings = this.getSettings();
         window.set_default_size(560, 560);
 
-        const page = new Adw.PreferencesPage();
+        const page = new Adw.PreferencesPage({
+            title: _('Tray apps'), icon_name: 'view-list-symbolic',
+        });
         window.add(page);
+        addIndicatorPages(window, this);
 
         // ---- group: detected apps --------------------------------------
         this._appsGroup = new Adw.PreferencesGroup({

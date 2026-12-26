@@ -14,6 +14,8 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {TrayHistory, orderedTrayApps, sortTraySlots} from './trayApps.js';
 
+import {IndicatorHost} from './indicator/host.js';
+
 const PREFIX = 'appindicator-';
 const SNI_IFACE = 'org.kde.StatusNotifierItem';
 
@@ -33,16 +35,7 @@ export default class HideTrayIconsExtension extends Extension {
         this._states = new WeakMap();
         this._bus = null;
 
-        // Wrap addToStatusArea, but let the original ALWAYS run first so the
-        // actor keeps its normal parent/lifecycle. Then apply visibility.
-        this._origAdd = Main.panel.addToStatusArea;
-        const ext = this;
-        Main.panel.addToStatusArea = function (role, indicator, position, box) {
-            const result = ext._origAdd.call(this, role, indicator, position, box);
-            if (this === Main.panel && typeof role === 'string' && role.startsWith(PREFIX))
-                ext._track(role, indicator);
-            return result;
-        };
+        this._host = new IndicatorHost(this, (role, actor) => this._track(role, actor));
 
         this._changedId = this._settings.connect('changed::hidden-apps', () => {
             this._hidden = this._settings.get_strv('hidden-apps').filter(Boolean).map(s => s.toLowerCase());
@@ -83,10 +76,8 @@ export default class HideTrayIconsExtension extends Extension {
         this._states = null;
         this._bus = null;
 
-        if (this._origAdd) {
-            Main.panel.addToStatusArea = this._origAdd;
-            this._origAdd = null;
-        }
+        this._host.destroy();
+        this._host = null;
         this._settings = null;
     }
 

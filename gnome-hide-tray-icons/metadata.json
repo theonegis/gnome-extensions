@@ -1,7 +1,7 @@
 {
     "uuid": "hide-tray-icons@tanzhenyu",
     "name": "Tray Icon Manager",
-    "description": "Hide and reorder tray icons by app. New apps appear on the left, and existing apps keep their positions across logins.",
+    "description": "Host AppIndicators and legacy tray icons. Hide, reorder and customize them in one place.",
     "shell-version": [
         "45",
         "46",
@@ -12,5 +12,6 @@
         "51"
     ],
     "settings-schema": "org.gnome.shell.extensions.hide-tray-icons",
-    "version": 6
+    "version": 7,
+    "gettext-domain": "ZorinAppIndicatorExtension"
 }

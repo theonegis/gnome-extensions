@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [gnome-clipboard-manager](gnome-clipboard-manager) | Clipboard Manager | 保存最近复制的文字，支持纯文本粘贴，补齐 Wayland 与 XWayland 之间缺失的文本格式 |
 | [gnome-desktop-cube](gnome-desktop-cube) | Gnome Desktop Cube | 基于 Zorin Desktop Cube 的用户版，修复透明度越界并减少动画期间的重复计算 |
-| [gnome-hide-tray-icons](gnome-hide-tray-icons) | Tray Icon Manager | 按应用隐藏顶栏托盘图标，设置页只列出已安装且曾显示托盘图标的应用 |
+| [gnome-hide-tray-icons](gnome-hide-tray-icons) | Tray Icon Manager | 内置 AppIndicator 和传统 X11 托盘支持，按应用隐藏、排序和自定义图标 |
 | [gnome-move-cursor-among-monitors](gnome-move-cursor-among-monitors) | Move Cursor Among Monitors | 用方向快捷键把光标移到相邻屏幕中心 |
 | [gnome-three-finger-drag](gnome-three-finger-drag) | Three Finger Drag | 打开 libinput 原生三指拖拽，并把 GNOME 原本的三指手势改到四指（vendored [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)） |
 | [gnome-topbar-running-apps](gnome-topbar-running-apps) | Topbar Running Apps Indicator | 在顶栏显示正在运行的应用图标，点击切换到对应应用 |

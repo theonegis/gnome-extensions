@@ -36,6 +36,7 @@ export default class TrayTest extends Extension {
             button._indicator.title = title;
             button._indicator.id = title.toLowerCase();
             Main.panel.addToStatusArea(key, button, 1, 'right');
+            ext._track(key, button);
             return button;
         }
         const hidden = button => !button.visible || !button.container.visible;
@@ -65,6 +66,7 @@ export default class TrayTest extends Extension {
         const asyncRole = 'appindicator-' + Gio.DBus.session.get_unique_name() + '@/StatusNotifierItem';
         settings.set_strv('hidden-apps', ['Skykeep']);
         Main.panel.addToStatusArea(asyncRole, asyncButton);
+        ext._track(asyncRole, asyncButton);
         await wait(350);
         check(hidden(asyncButton), 'Resolve a delayed D-Bus identity');
         settings.set_string('match-mode', 'exact');
@@ -108,6 +110,53 @@ export default class TrayTest extends Extension {
         check(hidden(last), 'Re-enabled extension must hide Skykeep');
         for (const icon of [last, beta, replacement, delta])
             icon.destroy();
+        // Exercise the real D-Bus host and its panel insertion callback.
+        const props = {Title: 'Skykeep', Id: 'skykeep', Status: 'Active',
+            Menu: '/MenuBar', IconName: 'folder'};
+        const properties = Object.keys(props).map(name =>
+            `<property name="${name}" type="${name === 'Menu' ? 'o' : 's'}" access="read"/>`);
+        const live = Gio.DBusExportedObject.wrapJSObject(
+            '<node><interface name="org.kde.StatusNotifierItem">' +
+            properties.join('') + '</interface></node>', props);
+        const file = ext.dir.resolve_relative_path('indicator/interfaces-xml/DBusMenu.xml');
+        const menuXml = new TextDecoder().decode(file.load_contents(null)[1]);
+        const menu = Gio.DBusExportedObject.wrapJSObject('<node>' + menuXml + '</node>', {
+            Version: 3, TextDirection: 'ltr', Status: 'normal', IconThemePath: [],
+            GetLayout: () => [1, [0, {}, []]],
+            GetGroupProperties: () => [],
+            AboutToShow: () => false,
+            Event: () => {},
+        });
+        menu.export(Gio.DBus.session, '/MenuBar');
+        live.export(Gio.DBus.session, '/TestTrayItem');
+        for (let cycle = 0; cycle < 2; cycle++) {
+            await wait(250);
+            await new Promise((resolve, reject) => Gio.DBus.session.call(
+                'org.kde.StatusNotifierWatcher', '/StatusNotifierWatcher',
+                'org.kde.StatusNotifierWatcher', 'RegisterStatusNotifierItem',
+                new GLib.Variant('(s)', ['/TestTrayItem']), null,
+                Gio.DBusCallFlags.NONE, 2500, null, (bus, result) => {
+                    try { resolve(bus.call_finish(result)); } catch (e) { reject(e); }
+                }));
+            await wait(500);
+            const icons = () => Object.values(Main.panel.statusArea)
+                .filter(actor => actor?._indicator?.id === 'skykeep');
+            check(icons().length === 1 && !icons()[0].container.visible, 'Host hides registered icon');
+            const appearance = ext.getSettings('org.gnome.shell.extensions.zorin-appindicator');
+            for (const pos of ['left', 'right']) {
+                appearance.set_string('tray-pos', pos);
+                check(icons().length === 1 && icons()[0].container.get_parent() === Main.panel['_' + pos + 'Box'],
+                    'Tray position follows settings');
+            }
+            settings.set_strv('hidden-apps', []);
+            check(!hidden(icons()[0]), 'Host restores registered icon');
+            settings.set_strv('hidden-apps', ['Skykeep']);
+            ext.disable();
+            check(!icons().length, 'Host releases icons');
+            ext.enable();
+        }
+        live.unexport();
+        menu.unexport();
         console.log('TRAY TEST PASS');
     }
 }

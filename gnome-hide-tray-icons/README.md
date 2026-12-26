@@ -1,6 +1,12 @@
 # Tray Icon Manager
 
-在 GNOME 顶栏按应用隐藏和排列托盘图标。适用于 Zorin AppIndicator，目标版本覆盖 GNOME Shell 46–51，保留原有的 45 版本声明。已在 GNOME Shell 46 上测试。
+v7 内置 AppIndicator、StatusNotifierItem、D-Bus 菜单和传统 X11 托盘支持，可按应用隐藏和排列图标。目标版本覆盖 GNOME Shell 46–51，保留原有的 45 版本声明。已在 GNOME Shell 46 上测试。
+
+## 托盘和外观
+
+**Tray apps** 管理显示和顺序，**General** 调整托盘位置、间距、图标大小、明暗、透明度和传统托盘支持，**Custom Icons** 替换指定图标。外观设置沿用 Zorin AppIndicators 的 GSettings 路径，隐藏和排序保留原来的配置。
+
+托盘实现来自 Zorin OS 的 `gnome-shell-extension-zorin-appindicator` 66.1，遵循 [GPL-2.0-or-later](indicator/COPYING)，详见[版权声明](indicator/copyright)。本项目将其改为内部模块，直接在图标加入面板时应用规则，并在停用时释放托盘和 D-Bus 监听。
 
 ## 排列图标
 
@@ -24,11 +30,13 @@ mkdir -p "$dest/schemas"
 install -m 644 schemas/*.gschema.xml "$dest/schemas/"
 glib-compile-schemas --strict "$dest/schemas"
 install -m 644 metadata.json extension.js trayApps.js prefs.js "$dest/"
+cp -R indicator "$dest/"
 ```
 
-首次安装或更新 Shell 端代码后，注销并重新登录，再运行以下命令。仅更新设置页时，关闭并重新打开设置窗口即可。
+首次安装或更新 Shell 端代码后，注销并重新登录，再运行以下命令。Zorin 用户应停用系统版，避免两个扩展争用同一托盘。仅更新设置页时，关闭并重新打开设置窗口即可。
 
 ```sh
+gnome-extensions disable zorin-appindicator@zorinos.com  # 仅 Zorin
 gnome-extensions enable hide-tray-icons@tanzhenyu
 gnome-extensions prefs hide-tray-icons@tanzhenyu
 ```
@@ -41,7 +49,7 @@ gjs -m tests/trayApps.js
 gjs -m tests/order.js
 bash tests/prefs.sh
 mkdir -p dist
-gnome-extensions pack --force --out-dir=dist --extra-source=trayApps.js --schema=schemas/org.gnome.shell.extensions.hide-tray-icons.gschema.xml .
+gnome-extensions pack --force --out-dir=dist --extra-source=trayApps.js --extra-source=indicator --schema=schemas/org.gnome.shell.extensions.zorin-appindicator.gschema.xml --schema=schemas/org.gnome.shell.extensions.hide-tray-icons.gschema.xml .
 # GNOME 46 独立 Wayland 会话，测试重建图标、延迟加载、解除隐藏和停用扩展
 TRAY_ZIP=dist/hide-tray-icons@tanzhenyu.shell-extension.zip bash tests/visibility.sh
 ```

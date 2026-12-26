@@ -21,7 +21,7 @@ mv "$XDG_DATA_HOME/applications/test-Skykeep.desktop" "$XDG_DATA_HOME/applicatio
 if [[ -n "${TRAY_ZIP:-}" ]]; then
     unzip -q "$TRAY_ZIP" -d "$ext/$uuid"
 else
-    cp -R *.js metadata.json schemas "$ext/$uuid/"
+    cp -R indicator *.js metadata.json schemas "$ext/$uuid/"
 fi
 glib-compile-schemas --strict "$ext/$uuid/schemas"
 cp tests/visibility.js "$ext/check-tray@local/extension.js"
@@ -34,6 +34,6 @@ timeout -k 2 30 dbus-run-session -- gnome-shell --wayland --headless --sm-disabl
   tail -45 "$tmp/shell.log"
   exit 1
 }
-grep -E 'TRAY TEST|JS ERROR|CRITICAL' "$tmp/shell.log" || true
+grep -A2 -E 'TRAY TEST|JS ERROR|Shell-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log" || true
 grep -q 'TRAY TEST PASS' "$tmp/shell.log"
-! grep -qE 'JS ERROR|TRAY TEST FAIL' "$tmp/shell.log"
+! grep -qE 'JS ERROR|TRAY TEST FAIL|Shell-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log"
