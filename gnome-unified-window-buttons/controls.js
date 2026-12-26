@@ -132,6 +132,23 @@ function maskEdges(pixels, stride, channels, left, right, height, margin) {
     return [l, t, r, b];
 }
 
+// Only a genuinely blank first surface can be temporarily painted over.
+// Never infer clickable controls from a partial glyph or a title-bar colour.
+export function blankTitle(pixbuf) {
+    const {width, height, rowstride, n_channels: channels} = pixbuf;
+    const pixels = pixbuf.get_pixels();
+    for (let y = 0; y < height; y++) {
+        for (let i = y * rowstride; i < y * rowstride + width * channels; i += channels) {
+            if ((channels === 4 && pixels[i + 3] !== 255) ||
+                Math.abs(pixels[i] - pixels[0]) > 2 ||
+                Math.abs(pixels[i + 1] - pixels[1]) > 2 ||
+                Math.abs(pixels[i + 2] - pixels[2]) > 2)
+                return null;
+        }
+    }
+    return Array.from(pixels.slice(0, 3));
+}
+
 export function detect(pixbuf, scale) {
     const {width, height, rowstride, n_channels: channels} = pixbuf;
     if (!Number.isFinite(scale) || scale < 0.7 || scale > 4 ||

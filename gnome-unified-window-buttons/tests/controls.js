@@ -2,7 +2,7 @@
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {Selection} from '../apps.js';
-import {TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
+import {blankTitle, TitleDetector, detect, palette, SCAN_WIDTH, SCAN_HEIGHT} from '../controls.js';
 
 function check(condition, message) {
     if (!condition)
@@ -144,3 +144,11 @@ for (const scale of [1, 2]) {
     check(detect(bar, scale)?.edges[2] >= 1, 'Transparent edge covered');
 }
 print('Button detection, hover edges, contrast and app selection passed');
+
+const blank = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, 192, 60);
+blank.fill(0x202122ff);
+check(blankTitle(blank)?.join() === '32,33,34', 'opaque empty startup surface');
+blank.new_subpixbuf(0, 15, 5, 1).fill(0xffffffff);
+check(!blankTitle(blank), 'partial button at crop boundary');
+blank.fill(0x20212200);
+check(!blankTitle(blank), 'transparent surface');
