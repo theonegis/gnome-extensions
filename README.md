@@ -9,6 +9,9 @@
 | [gnome-three-finger-drag](gnome-three-finger-drag) | Three Finger Drag | 打开 libinput 原生三指拖拽（vendored [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)） |
 | [gnome-topbar-running-apps](gnome-topbar-running-apps) | Topbar Running Apps Indicator | 在顶栏显示正在运行的应用图标，点击切换到对应应用 |
 | [gnome-unified-window-buttons](gnome-unified-window-buttons) | Unified Window Buttons | 在 Wayland 下按应用统一自绘窗口按钮的图标、间距和悬停圆形背景，保留原有标题栏 |
+| [search-light](search-light) | Search Light | Spotlight 搜索、文件查找与计算器 |
+| [rounded-window-corners](rounded-window-corners) | Rounded Window Corners | 窗口圆角与阴影，保留 Search Light 自带的圆角 |
+| [blur-my-shell](blur-my-shell) | Blur my Shell | GNOME 模糊与玻璃效果，包含 Zorin 任务栏修复和仅顶部边缘折射选项 |
 
 ```sh
 git clone https://github.com/theonegis/gnome-extentions-aggregation.git
@@ -16,6 +19,27 @@ cd gnome-extentions-aggregation
 ```
 
 首次安装某个扩展后，如果「扩展」应用里还看不到它，先注销并重新登录，再启用。
+
+## Search Light、Rounded Window Corners 和 Blur my Shell
+
+三个扩展通过 Git subtree 导入，源码、许可证和构建文件都在本仓库中。克隆一次即可获得全部源码，无需初始化子模块。在根目录使用同一个 Git 分支提交修改，各扩展仍可单独构建。
+
+| 目录 | 导入时的版本 | 原始上游 |
+| --- | --- | --- |
+| [search-light](search-light/README.md) | [be0b46a](https://github.com/theonegis/search-light/commit/be0b46a761d7ed30493cc99794d31565d6353785) | [icedman/search-light](https://github.com/icedman/search-light) |
+| [rounded-window-corners](rounded-window-corners/README.md) | [8fde683](https://github.com/theonegis/rounded-window-corners/commit/8fde68372c8304948939b101b6f502fcd958a0bd) | [yilozt/rounded-window-corners](https://github.com/yilozt/rounded-window-corners) |
+| [blur-my-shell](blur-my-shell/README.md) | [6b3214f](https://github.com/theonegis/blur-my-shell/commit/6b3214fd86ee5e604b9749bbad5668242a0d774b) | [aunetx/blur-my-shell](https://github.com/aunetx/blur-my-shell) |
+
+从仓库根目录执行以下命令可分别构建三个扩展。需要 Make、GLib 编译工具、gettext、GNOME 扩展命令行工具和 Node.js / npm。这些命令不会把扩展安装到当前桌面。
+
+```sh
+make -C search-light build
+npm --prefix rounded-window-corners install
+npm --prefix rounded-window-corners run github_action
+make -C blur-my-shell pack
+```
+
+圆角扩展构建的是 `rounded-window-corners@yilozt`。使用 Reborn v13 的用户可参考[配套补丁](rounded-window-corners/patches/reborn-v13.patch)，两个版本只启用一个。
 
 ## Move Cursor Among Monitors
 
