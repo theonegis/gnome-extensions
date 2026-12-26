@@ -1,0 +1,3 @@
+[org.gnome.shell.extensions.zorin-taskbar:zorin]
+panel-margin = 4
+global-border-radius = 3
