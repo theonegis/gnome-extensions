@@ -1,12 +1,14 @@
 # GNOME Extensions
 
-这是一组用于 GNOME 的扩展与相关工具，放在同一个仓库里维护。多数是 GNOME Shell 扩展；三指拖动改为安装 libinput 原生能力的 shim。
+这是一组用于 GNOME 的扩展与相关工具，放在同一个仓库里维护。三指拖动通过 libinput 兼容层实现，其余项目为 GNOME Shell 扩展。
 
 | 目录 | 名称 | 作用 |
 | --- | --- | --- |
+| [gnome-clipboard-manager](gnome-clipboard-manager) | Clipboard Manager | 保存最近复制的文字，支持纯文本粘贴，补齐 Wayland 与 XWayland 之间缺失的文本格式 |
+| [gnome-desktop-cube](gnome-desktop-cube) | Gnome Desktop Cube | 基于 Zorin Desktop Cube 的用户版，修复透明度越界并减少动画期间的重复计算 |
 | [gnome-hide-tray-icons](gnome-hide-tray-icons) | Tray Icon Manager | 按应用隐藏顶栏托盘图标，设置页只列出已安装且曾显示托盘图标的应用 |
 | [gnome-move-cursor-among-monitors](gnome-move-cursor-among-monitors) | Move Cursor Among Monitors | 用方向快捷键把光标移到相邻屏幕中心 |
-| [gnome-three-finger-drag](gnome-three-finger-drag) | Three Finger Drag | 打开 libinput 原生三指拖拽（vendored [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)） |
+| [gnome-three-finger-drag](gnome-three-finger-drag) | Three Finger Drag | 打开 libinput 原生三指拖拽，并把 GNOME 原本的三指手势改到四指（vendored [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)） |
 | [gnome-topbar-running-apps](gnome-topbar-running-apps) | Topbar Running Apps Indicator | 在顶栏显示正在运行的应用图标，点击切换到对应应用 |
 | [gnome-unified-window-buttons](gnome-unified-window-buttons) | Unified Window Buttons | 在 Wayland 下按应用统一自绘窗口按钮的图标、间距和悬停圆形背景，保留原有标题栏 |
 | [gnome-zorin-taskbar](gnome-zorin-taskbar) | Gnome Taskbar | 基于 Zorin Taskbar 的用户版，修复启动时顶栏闪现，缩小图标悬停背景 |
@@ -42,6 +44,40 @@ make -C blur-my-shell pack
 
 圆角扩展构建的是 `rounded-window-corners@yilozt`。使用 Reborn v13 的用户可参考[配套补丁](rounded-window-corners/patches/reborn-v13.patch)，两个版本只启用一个。
 
+## Clipboard Manager
+
+在输入法指示器左侧打开剪贴板菜单。点击记录可重新复制，点击「纯文本粘贴」可去掉格式并粘贴到原窗口。默认保留最近 10 条文字，可在设置中调整为 1–30 条。历史仅保存在内存中，未标记的密码也可能被记录。
+
+安装前请准备 GNOME Shell 46–51、GJS、GLib 工具和 `wl-clipboard`。从仓库根目录执行以下命令。
+
+```sh
+(
+  cd gnome-clipboard-manager &&
+  gnome-extensions pack --force --extra-source=text.js \
+    --schema=schemas/org.gnome.shell.extensions.tzy-clipboard.gschema.xml &&
+  gnome-extensions install --force clipboard-manager@tanzhenyu.shell-extension.zip
+)
+```
+
+注销并重新登录后，运行 `gnome-extensions enable clipboard-manager@tanzhenyu`。格式兼容范围和隐私说明见 [Clipboard Manager 文档](gnome-clipboard-manager/README.md)。
+
+## Gnome Desktop Cube
+
+适用于 GNOME Shell 46–51。用户版保留原有工作区切换手势和动画设置，修复概览、应用网格和旋转动画中的透明度越界。从仓库根目录安装到当前用户的扩展目录。
+
+```sh
+make -C gnome-desktop-cube install
+```
+
+注销并重新登录后，若已安装系统版，请先停用它，再启用用户版。两个版本共用设置，请勿同时启用。
+
+```sh
+gnome-extensions disable zorin-desktop-cube@zorinos.com
+gnome-extensions enable desktop-cube@tanzhenyu
+```
+
+测试和回退方法见 [Gnome Desktop Cube 文档](gnome-desktop-cube/README.md)。
+
 ## Move Cursor Among Monitors
 
 按方向快捷键，把鼠标光标移到相邻屏幕的中心。默认是 Super + Ctrl + 方向键。当前屏幕按光标所在屏幕计算，不循环绕回，锁屏中不可用。
@@ -58,9 +94,16 @@ gnome-extensions enable move-cursor-among-monitors@tanzhenyu
 
 ## Three Finger Drag
 
-打开 libinput 自带的三指拖拽（需 libinput ≥ 1.28，建议 ≥ 1.31）。慢速三指移动会拖动指针下的内容；快速三指轻扫仍可留给 Overview / 工作区。不再使用自定义 uinput helper，也不再拦截 GNOME 的三指手势。
+打开 libinput 自带的三指拖拽（需 libinput ≥ 1.28，建议 ≥ 1.31），并把 GNOME 原本的三指手势改到四指：
 
-实现来自 Joao Driessen 的 [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)（MIT），本仓库 vendored 了该 shim。Fedora 上可先安装：
+| 手指数 | 行为 |
+| --- | --- |
+| 三指 | 拖动指针下的内容，抬手放下（不再触发 Overview / 工作区） |
+| 四指 | GNOME 原本的三指手势：上下滑 Overview，左右滑切换工作区 |
+
+做法是在 shim 里再拦截 `libinput_event_gesture_get_finger_count()`：把真实的四指 swipe 报成三指（GNOME Shell 的 `SwipeTracker` 只认三指），把 libinput ≥ 1.31 的快速三指轻扫报成四指（GNOME 直接忽略）， pinch / hold 保持原样。只改 Mutter 读到的数字，不动 libinput 内部状态和事件序列。设 `ENABLE_3FG_DRAG_FAST_SWIPE=1` 可保留快速三指轻扫手势。该方案无需额外的 uinput 辅助进程或 GNOME Shell 手势扩展。
+
+实现来自 Joao Driessen 的 [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)（MIT），本仓库 vendored 了该 shim 并加上四指映射。Fedora 上可先安装：
 
 ```sh
 sudo dnf install git gcc make pkgconf-pkg-config libinput-devel
