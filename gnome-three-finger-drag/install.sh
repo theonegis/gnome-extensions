@@ -97,8 +97,9 @@ cat <<EOF
 ==> Installed (method: $method).
 
    Log out and back in (a full session restart) to activate.
-   Then three fingers DRAG; a fast three-finger flick can still swipe
-   (Overview / workspaces). Four-finger gestures keep working.
+   Then THREE fingers DRAG, FOUR fingers do GNOME's original 3-finger
+   gestures (Overview / workspaces). A fast 3-finger flick stays out of
+   the way; set ENABLE_3FG_DRAG_FAST_SWIPE=1 to keep it as a gesture.
 
    This package vendors Joao Driessen's enable-3fg-drag shim:
    https://github.com/joaodriessen/enable-3fg-drag
@@ -111,5 +112,6 @@ else
 	echo "     journalctl --user -b | grep enable-3fg-drag"
 fi
 echo "     # -> [enable-3fg-drag] enabled 3-finger drag on \"<device>\": Success"
+echo "     # -> [enable-3fg-drag] 4-finger swipes -> GNOME's 3-finger gestures; ..."
 echo
 echo "   Revert:  ./uninstall.sh   (then log out/in)"
