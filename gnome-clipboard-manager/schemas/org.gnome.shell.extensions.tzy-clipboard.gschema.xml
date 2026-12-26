@@ -1,0 +1,7 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.tzy-clipboard" path="/org/gnome/shell/extensions/tzy-clipboard/">
+    <key name="history-size" type="i"><range min="1" max="30"/><default>10</default></key>
+    <key name="record" type="b"><default>true</default></key>
+    <key name="bridge" type="b"><default>true</default></key>
+  </schema>
+</schemalist>

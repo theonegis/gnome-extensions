@@ -1,0 +1,8 @@
+{
+  "uuid": "clipboard-manager@tanzhenyu",
+  "name": "Clipboard Manager",
+  "description": "Recent text clips and Wayland/XWayland plain text compatibility.",
+  "shell-version": ["46","47","48","49","50","51"],
+  "version": 1,
+  "settings-schema": "org.gnome.shell.extensions.tzy-clipboard"
+}
