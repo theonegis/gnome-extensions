@@ -103,6 +103,35 @@ function measure(glyphs, ink, width, scale) {
     return {inset, width: cover, height: Math.round(2 * cy)};
 }
 
+// Expand the verified interior across uniform edge strips. Compare each
+// pixel to its inward neighbour, not the global title colour: a native
+// hover can tint an entire button, including its outermost pixels.
+function maskEdges(pixels, stride, channels, left, right, height, margin) {
+    function expand(start, outward, step, length) {
+        for (let remaining = margin; remaining > 0; remaining--) {
+            start += outward;
+            for (let n = 0, i = start; n < length; n++, i += step) {
+                if (channels === 4 && (pixels[i + 3] < 250 || pixels[i - outward + 3] < 250))
+                    return remaining;
+                for (let c = 0; c < 3; c++) {
+                    if (Math.abs(pixels[i + c] - pixels[i - outward + c]) > 3)
+                        return remaining;
+                }
+            }
+        }
+        return 0;
+    }
+    const rows = height - 2 * margin;
+    const firstRow = margin * stride;
+    const l = expand(firstRow + (left + margin) * channels, -channels, stride, rows);
+    const r = expand(firstRow + (right - margin - 1) * channels, channels, stride, rows);
+    const x = (left + l) * channels;
+    const cols = right - left - l - r;
+    const t = expand(firstRow + x, -stride, channels, cols);
+    const b = expand((height - margin - 1) * stride + x, stride, channels, cols);
+    return [l, t, r, b];
+}
+
 export function detect(pixbuf, scale) {
     const {width, height, rowstride, n_channels: channels} = pixbuf;
     if (!Number.isFinite(scale) || scale < 0.7 || scale > 4 ||
@@ -173,7 +202,9 @@ export function detect(pixbuf, scale) {
                     return null;
             }
         }
-        return {...layout, bg: plates ? gapColor : bg};
+        const edges = maskEdges(pixels, rowstride, channels, left, width - layout.inset,
+            layout.height, margin);
+        return {...layout, edges, bg: plates ? gapColor : bg};
     }
     return null;
 }

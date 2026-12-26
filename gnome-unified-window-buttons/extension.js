@@ -132,11 +132,12 @@ class Buttons {
             x: Math.round((end - inset) * px) - cover, y: Math.round(top * py),
             width: cover, height: Math.round(height * py),
         });
-        // Paint inside the native border so rounded corners and dividers survive.
-        const margin = Math.round(4 * unit);
+        // Round inwards at real borders; leave no gap along flat edges.
+        const [left, upper, right, lower] = layout.edges.map((value, i) =>
+            Math.ceil(value * (i % 2 ? py : px)));
         this.mask = new St.Widget({
-            reactive: false, x: margin, y: margin,
-            width: cover - margin * 2, height: this.root.height - margin * 2,
+            reactive: false, x: left, y: upper,
+            width: cover - left - right, height: this.root.height - upper - lower,
         });
         this.root.add_child(this.mask);
         const size = Math.round(DIAMETER * unit);
@@ -320,7 +321,7 @@ class WindowBinding {
                     if (layout) {
                         const {sx, sy, end, top, themeScale} = sample.geometry;
                         const geometry = [sx, sy, end, top, themeScale, layout.width,
-                            layout.height, layout.inset, maximized(this.win)].join('/');
+                            layout.height, layout.inset, ...layout.edges, maximized(this.win)].join('/');
                         if (this.buttons && this.geometry === geometry) {
                             this.buttons.recolor(layout.bg);
                         } else {

@@ -123,4 +123,24 @@ for (const scale of [1, 2]) {
         check(!detect(unsafe, scale), 'Unsafe short title surface');
     }
 }
-print('Button detection, contrast and app selection passed');
+
+// Wide native hit targets may remain highlighted underneath the overlay.
+for (const scale of [1, 2]) {
+    const bar = strip({pitch: 46, barHeight: 40, inset: 0}, scale);
+    const pixels = bar.get_pixels();
+    for (let y = 0; y < 40 * scale; y++) {
+        for (let x = bar.width - 138 * scale; x < bar.width; x++) {
+            const i = y * bar.rowstride + x * 4;
+            if (y >= 39 * scale)
+                pixels.fill(239, i, i + 3);
+            else if (x < bar.width - 92 * scale && pixels[i] === 255)
+                pixels.fill(235, i, i + 3);
+        }
+    }
+    const detected = detect(bar, scale);
+    check(detected?.edges?.join() === [0, 0, 0, detected.height - 39 * scale].join(), 'Cover full hover and preserve divider');
+    for (let y = 0; y < 39 * scale; y++)
+        pixels[y * bar.rowstride + bar.width * 4 - 1] = 0;
+    check(detect(bar, scale)?.edges[2] >= 1, 'Transparent edge covered');
+}
+print('Button detection, hover edges, contrast and app selection passed');
