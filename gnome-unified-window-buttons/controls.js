@@ -12,8 +12,8 @@ export const LIMIT = {width: 384, height: 112};
 export function fittedScan(layout, scale) {
     if (layout.single) return SINGLE;
     return {
-        width: Math.min(LIMIT.width, Math.ceil((layout.width + layout.inset) / scale) + 12),
-        height: Math.min(LIMIT.height, Math.ceil(layout.height / scale) + 8),
+        width: Math.min(LIMIT.width, Math.ceil((layout.width + layout.inset) / scale) + 4),
+        height: Math.min(LIMIT.height, Math.ceil(layout.height / scale) + 4),
     };
 }
 
@@ -146,9 +146,8 @@ function maskEdges(pixels, stride, channels, left, right, height, margin) {
 
 // Only a genuinely blank first surface can be temporarily painted over.
 // Never infer clickable controls from a partial glyph or a title-bar colour.
-export function blankTitle(pixbuf) {
+export function blankTitle(pixbuf, pixels = pixbuf.get_pixels()) {
     const {width, height, rowstride, n_channels: channels} = pixbuf;
-    const pixels = pixbuf.get_pixels();
     for (let y = 0; y < height; y++) {
         for (let i = y * rowstride; i < y * rowstride + width * channels; i += channels) {
             if ((channels === 4 && pixels[i + 3] !== 255) ||
@@ -208,30 +207,38 @@ function singleClose(ink, width, height, scale, bg, pixels, stride, channels) {
     return null;
 }
 
-export function detect(pixbuf, scale, single = false) {
+export function detect(pixbuf, scale, single = false, pixels = pixbuf.get_pixels()) {
     const {width, height, rowstride, n_channels: channels} = pixbuf;
     if (!Number.isFinite(scale) || scale < 0.7 || scale > 4 ||
         width < 3 * PITCH * scale || height < 22 * scale)
         return null;
-    const pixels = pixbuf.get_pixels();
     const bg = background(pixels, rowstride, channels, width, scale);
+    // The detector runs synchronously. Avoid scanning every row of a large
+    // fallback crop when the controls are near the top (or absent).
     const ink = new Uint8Array(width * height);
-    for (let y = 0; y < height; y++) {
-        for (let x = 0, i = y * rowstride; x < width; x++, i += channels) {
-            const delta = Math.max(Math.abs(pixels[i] - bg[0]),
-                Math.abs(pixels[i + 1] - bg[1]), Math.abs(pixels[i + 2] - bg[2]));
-            ink[y * width + x] = (channels === 4 && pixels[i + 3] < 220) ? 2 : Number(delta > 35);
+    let rows = 0;
+    function ensureRows(end) {
+        for (; rows < end; rows++) {
+            const y = rows;
+            for (let x = 0, i = y * rowstride; x < width; x++, i += channels) {
+                const delta = Math.max(Math.abs(pixels[i] - bg[0]),
+                    Math.abs(pixels[i + 1] - bg[1]), Math.abs(pixels[i + 2] - bg[2]));
+                ink[y * width + x] = (channels === 4 && pixels[i + 3] < 220) ? 2 : Number(delta > 35);
+            }
         }
     }
 
-    if (single)
+    if (single) {
+        ensureRows(height);
         return singleClose(ink, width, height, scale, bg, pixels, rowstride, channels);
+    }
 
     // Slide the band down so toolbars below a short title bar cannot
     // contaminate every estimate. Never accept a clipped glyph.
     for (let y = 12; y <= Math.min(LIMIT.height / 2, height / (2 * scale) + 2); y += 4) {
         const top = Math.round((y - 9) * scale);
         const bottom = Math.min(height, Math.round((y + 9) * scale));
+        ensureRows(bottom);
         const glyphs = rightmostGlyphs(ink, width, top, bottom, Math.round(3 * scale));
         if (!glyphs || glyphs.some(g => g.top === top || g.bottom === bottom - 1))
             continue;
@@ -272,6 +279,7 @@ export function detect(pixbuf, scale, single = false) {
         if (glyphs.some(g => g.left < left + margin || g.right >= width - layout.inset - margin ||
             g.top < margin || g.bottom >= layout.height - margin))
             return null;
+        ensureRows(layout.height - margin);
         for (let row = margin; row < layout.height - margin; row++) {
             for (let x = left + margin; x < width - layout.inset - margin; x++) {
                 // Reject transparency, adjacent menus and partial matches.
@@ -332,8 +340,11 @@ export class TitleDetector {
             return this.layout;
 
         // Blank startup frames are common. Cache their colour with the pixels.
-        this.blank = blankTitle(pixbuf);
-        const layout = this.blank ? null : detect(pixbuf, scale, single);
+        // Extract once. get_pixels() on a GBytes-backed pixbuf can also
+        // force a native copy to make the buffer writable.
+        const data = pixels.get_data();
+        this.blank = blankTitle(pixbuf, data);
+        const layout = this.blank ? null : detect(pixbuf, scale, single, data);
         this.single = single;
         this.pixels = pixels;
         this.scale = scale;

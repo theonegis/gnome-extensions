@@ -292,7 +292,7 @@ class WindowBinding {
         // A private app theme can change without a desktop setting change.
         // Coalesce client repaints. Never run a continuous polling loop.
         if (GObject.signal_lookup('damaged', Meta.WindowActor.$gtype)) {
-            this.watch(actor, 'damaged', () => {
+            this.damageId = this.watch(actor, 'damaged', () => {
                 if (!this.actor.mapped)
                     return;
                 if (this.startup) {
@@ -342,7 +342,21 @@ class WindowBinding {
     }
 
     watch(obj, signal, callback) {
-        this.connections.push([obj, obj.connect(signal, callback)]);
+        const id = obj.connect(signal, callback);
+        this.connections.push([obj, id]);
+        return id;
+    }
+
+    // While a delayed scan is queued, all damage will be included in the
+    // next read. Block only our own callback, not the compositor's redraw.
+    blockDamage(block) {
+        if (!this.damageId || !!this.damageBlocked === block)
+            return;
+        if (block)
+            GObject.signal_handler_block(this.actor, this.damageId);
+        else
+            GObject.signal_handler_unblock(this.actor, this.damageId);
+        this.damageBlocked = block;
     }
 
     finishStartup() {
@@ -448,14 +462,17 @@ class WindowBinding {
             }
         }
         if (!active) {
-            if (!eligible(this.win)) this.reveal();
+            this.blockDamage(!this.actor.mapped);
+            if (this.actor.mapped) this.reveal();
             this.detector = null;
             return;
         }
 
         const schedule = (ms, attempt) => {
+            this.blockDamage(true);
             this.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
                 this.timer = 0;
+                this.blockDamage(false);
                 this.pending = generation;
                 this.findTitle(generation).then(sample => {
                     if (generation !== this.generation)
@@ -556,7 +573,16 @@ export default class UnifiedWindowButtons extends Extension {
         };
         this._changed = this._settings.connect('changed::enabled-apps', () => update());
         this._installed = this._monitor.connect('changed', () => update(true));
-        this._tracked = this._tracker.connect('tracked-windows-changed', () => this._syncWindows());
+        // Tracker notifications arrive in bursts. Map stays synchronous for
+        // first-frame coverage; reconciliation can wait for the main loop.
+        this._tracked = this._tracker.connect('tracked-windows-changed', () => {
+            if (!this._selection?.enabled.size || this._syncId) return;
+            this._syncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._syncId = 0;
+                this._syncWindows();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
         this._map = global.window_manager.connect('map', (_, actor) => this._sync(actor, true));
         update();
         this._context = St.ThemeContext.get_for_stage(global.stage);
@@ -591,7 +617,8 @@ export default class UnifiedWindowButtons extends Extension {
         const win = actor.meta_window;
         if (!win) return;
         const app = this._tracker.get_window_app(win);
-        const desktopId = this._selection.match(app?.get_id(), [
+        const id = app?.get_id();
+        const desktopId = this._selection.match(id, id?.endsWith('.desktop') ? [] : [
             win.get_gtk_application_id(), win.get_wm_class(), win.get_wm_class_instance(),
         ]);
         const binding = this._bindings.get(actor);
@@ -612,6 +639,7 @@ export default class UnifiedWindowButtons extends Extension {
         this._settings.disconnect(this._changed);
         this._monitor.disconnect(this._installed);
         this._tracker.disconnect(this._tracked);
+        this._syncId = cancel(this._syncId);
         global.window_manager.disconnect(this._map);
         this._context.disconnect(this._theme);
         for (const binding of this._bindings.values())

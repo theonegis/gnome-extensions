@@ -15,5 +15,6 @@ export function classify(types) {
 }
 
 export function remember(history, text, limit) {
+    if (history[0] === text && history.length <= limit) return history;
     return [text, ...history.filter(item => item !== text)].slice(0, limit);
 }

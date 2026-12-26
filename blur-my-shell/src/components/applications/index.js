@@ -74,7 +74,7 @@ export const ApplicationsBlur = class ApplicationsBlur {
             global.display,
             'focus-window',
             (_meta_display, meta_window, _p0) => {
-                if (meta_window !== this.focused_window)
+                if (this.settings.applications.DYNAMIC_OPACITY && meta_window !== this.focused_window)
                     this.set_focus_for_window(meta_window);
             }
         );
@@ -384,11 +384,14 @@ export const ApplicationsBlur = class ApplicationsBlur {
     /// Tells us we are focused on said window (which can be null if we are not focused anymore).
     /// It automatically removes the ancient focus.
     set_focus_for_window(meta_window) {
+        const previous = this.focused_window;
         this.focused_window = meta_window;
-
-        this.meta_windows.forEach(tracked_window =>
-            this.reconcile_window_visibility(tracked_window)
-        );
+        // Focus changes only affect the two endpoints. Overview and
+        // preference changes still use their own full refresh paths.
+        if (previous && previous !== meta_window && this.meta_windows.has(previous))
+            this.reconcile_window_visibility(previous);
+        if (meta_window && this.meta_windows.has(meta_window))
+            this.reconcile_window_visibility(meta_window);
     }
 
     /// Update the corner radius based on window state (0 for maximized/fullscreen)

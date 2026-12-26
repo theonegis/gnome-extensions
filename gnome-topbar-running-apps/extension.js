@@ -105,16 +105,17 @@ export default class TopbarRunningAppsIndicator extends Extension {
     }
 
     _runningApps() {
-        const apps = Shell.AppSystem.get_default().get_running().filter(app => {
-            return this._taskbarWindows(app).length > 0;
-        });
-
-        apps.sort((a, b) => {
-            const aKey = this._taskbarWindows(a)[0].get_stable_sequence();
-            const bKey = this._taskbarWindows(b)[0].get_stable_sequence();
-            return aKey - bKey;
-        });
-        return apps;
+        // Snapshot once per app instead of sorting windows inside every comparison.
+        const first = new Map();
+        for (const app of Shell.AppSystem.get_default().get_running()) {
+            let oldest = Infinity;
+            for (const win of app.get_windows()) {
+                if (!win.skip_taskbar)
+                    oldest = Math.min(oldest, win.get_stable_sequence());
+            }
+            if (oldest !== Infinity) first.set(app, oldest);
+        }
+        return [...first.keys()].sort((a, b) => first.get(a) - first.get(b));
     }
 
     _iconSize() {
@@ -157,7 +158,9 @@ export default class TopbarRunningAppsIndicator extends Extension {
         }
 
         apps.forEach((app, index) => {
-            this._box.set_child_at_index(this._buttons.get(this._appId(app)), index);
+            const button = this._buttons.get(this._appId(app));
+            if (this._box.get_child_at_index(index) !== button)
+                this._box.set_child_at_index(button, index);
         });
 
         this._updateFocus();

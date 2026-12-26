@@ -14,6 +14,8 @@ export class WindowOpacity {
             return;
 
         let originals = this.originals.get(window_actor);
+        if (!originals && opacity === 255)
+            return;
         if (!originals) {
             originals = new Map();
             this.originals.set(window_actor, originals);

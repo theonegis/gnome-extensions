@@ -194,6 +194,7 @@ export const Timer = class {
     if (idx != -1) {
       if (this._subscribers.length == 1) {
         this._subscribers = [];
+        if (this._autoHibernate) this.hibernate();
       } else {
         this._subscribers = [
           ...this._subscribers.slice(0, idx),

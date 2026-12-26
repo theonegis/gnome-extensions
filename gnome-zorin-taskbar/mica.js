@@ -108,14 +108,18 @@ export class Mica {
       if (cancel.is_cancelled()) return
       this.image = null
     }
+    this.palette = null
     this.area.queue_repaint()
   }
 
   update(theme, opacity) {
+    const tint = 0.60 + 0.36 * opacity
+    if (this.tint === tint && this.theme?.[0] === theme.red &&
+        this.theme[1] === theme.green && this.theme[2] === theme.blue) return
     this.theme = [theme.red, theme.green, theme.blue]
     // The wallpaper is opaque. Opacity controls the strength of the theme
     // tint, with a contrast floor for bright or very dark photographs.
-    this.tint = 0.60 + 0.36 * opacity
+    this.tint = tint
     this.area.queue_repaint()
   }
 
@@ -126,9 +130,21 @@ export class Mica {
     if (!width || !height) return
     const gradient = new Cairo.LinearGradient(0, 0,
       geom.vertical ? 0 : width, geom.vertical ? height : 0)
-    const primary = this.bg.get_string('primary-color')
-    const solid = [1, 3, 5].map(i => parseInt(primary.slice(i, i + 2), 16) || 0)
-    const colors = this.image ? sample(this.image, monitor, geom, this.style) : [solid, solid]
+    // Cache only the untinted wallpaper samples. Tint, panel radius and
+    // surface size remain live; load() invalidates even for same-URI changes.
+    const key = [monitor.x, monitor.y, monitor.width, monitor.height,
+      geom.x, geom.y, geom.w, geom.h, geom.vertical, this.style].join('/')
+    if (!this.palette || this.paletteKey !== key) {
+      if (this.image) {
+        this.palette = sample(this.image, monitor, geom, this.style)
+      } else {
+        const primary = this.bg.get_string('primary-color')
+        const solid = [1, 3, 5].map(i => parseInt(primary.slice(i, i + 2), 16) || 0)
+        this.palette = [solid, solid]
+      }
+      this.paletteKey = key
+    }
+    const colors = this.palette
     colors.forEach((color, i) => {
       const rgb = color.map((v, c) => (this.theme[c] * this.tint + v * (1 - this.tint)) / 255)
       gradient.addColorStopRGB(i / (colors.length - 1), ...rgb)

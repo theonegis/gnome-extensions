@@ -287,7 +287,17 @@
          return;
      }
  }
-@@ -144,7 +156,7 @@
+@@ -99,7 +111,8 @@
+         if (!(actor.visible && shadow)) {
+             continue;
+         }
+-        global.windowGroup.set_child_below_sibling(shadow, actor);
++        if (actor.get_previous_sibling() !== shadow)
++            global.windowGroup.set_child_below_sibling(shadow, actor);
+     }
+ }
+ export const onSizeChanged = refreshRoundedCorners;
+@@ -144,7 +157,7 @@
  function refreshShadow(actor) {
      const win = actor.metaWindow;
      const shadow = actor.rwcCustomData?.shadow;
@@ -296,7 +306,7 @@
          return;
      }
      const shadowSettings = win.appears_focused
-@@ -160,6 +172,8 @@
+@@ -160,6 +173,8 @@
   */
  function refreshRoundedCorners(actor) {
      const win = actor.metaWindow;

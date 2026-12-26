@@ -20,7 +20,7 @@ const SNI_IFACE = 'org.kde.StatusNotifierItem';
 export default class HideTrayIconsExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
-        this._hidden = this._settings.get_strv('hidden-apps');
+        this._hidden = this._settings.get_strv('hidden-apps').filter(Boolean).map(s => s.toLowerCase());
         this._monitor = Gio.AppInfoMonitor.get();
         this._monitorId = this._monitor.connect('changed', () => {
             this._refreshHistory();
@@ -45,7 +45,7 @@ export default class HideTrayIconsExtension extends Extension {
         };
 
         this._changedId = this._settings.connect('changed::hidden-apps', () => {
-            this._hidden = this._settings.get_strv('hidden-apps');
+            this._hidden = this._settings.get_strv('hidden-apps').filter(Boolean).map(s => s.toLowerCase());
             this._applyAll();
         });
         this._modeId = this._settings.connect('changed::match-mode', () =>
@@ -125,17 +125,11 @@ export default class HideTrayIconsExtension extends Extension {
 
     _matches(names) {
         const mode = this._settings.get_string('match-mode');
-        for (const pattern of this._hidden) {
-            if (!pattern)
-                continue;
-            const p = pattern.toLowerCase();
-            for (const n of names) {
-                const l = n.toLowerCase();
-                if (mode === 'exact' ? l === p : l.includes(p))
-                    return true;
-            }
-        }
-        return false;
+        return names.some(name => {
+            const lower = name.toLowerCase();
+            return mode === 'exact' ? this._hidden.includes(lower)
+                : this._hidden.some(pattern => lower.includes(pattern));
+        });
     }
 
     // ---- visibility -----------------------------------------------------

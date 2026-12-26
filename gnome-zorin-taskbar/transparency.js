@@ -192,7 +192,8 @@ export const DynamicTransparency = class {
       this.alpha,
     )
 
-    this._dtpPanel.set_style('background-color: transparent;')
+    if (this._dtpPanel.get_style() !== 'background-color: transparent;')
+      this._dtpPanel.set_style('background-color: transparent;')
     this._mica.update(this.backgroundColorRgb, this.alpha)
   }
 

@@ -73,7 +73,7 @@ export default class ClipboardManager extends Extension {
                 if (this.settings.get_boolean('record'))
                     this.history = remember(this.history, text, this.settings.get_int('history-size'));
                 if (info.bridge && this.settings.get_boolean('bridge') && this.helper)
-                    this.copy(text);
+                    this.copy(text, null, bytes);
             } catch {
                 // Owners may vanish mid-transfer. Never log clipboard data.
             } finally {
@@ -117,7 +117,7 @@ export default class ClipboardManager extends Extension {
         key(modifier, false);
     }
 
-    copy(text, done) {
+    copy(text, done, bytes = null) {
         if (!this.helper) {
             St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
             done?.();
@@ -126,7 +126,7 @@ export default class ClipboardManager extends Extension {
         try {
             const p = Gio.Subprocess.new([this.helper, '--type', 'text/plain'],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-            p.communicate_async(new GLib.Bytes(new TextEncoder().encode(text)), null, (proc, res) => {
+            p.communicate_async(bytes ?? new GLib.Bytes(new TextEncoder().encode(text)), null, (proc, res) => {
                 try { proc.communicate_finish(res); } catch { return; }
                 if (proc.get_successful()) done?.();
             });

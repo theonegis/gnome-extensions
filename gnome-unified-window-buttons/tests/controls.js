@@ -100,7 +100,13 @@ for (const scale of [1, 1.5, 2]) {
         check(!detect(strip(wide, scale, {missing: 1}), scale), 'Incomplete expanded group');
     }
 }
-check(fittedScan({width: 120, height: 40, inset: 13}, 1).width === 145, 'Compact crop');
+const compact = fittedScan({width: 120, height: 40, inset: 13}, 1);
+check(compact.width === 137 && compact.height === 44, 'Compact crop');
+// Even rows below the detected glyph band must be checked before masking.
+const unsafe = strip({pitch: 40, barHeight: 40, inset: 13, scan: LIMIT}, 2);
+const idx = 69 * unsafe.rowstride + (unsafe.width - 84) * 4;
+unsafe.get_pixels().fill(0, idx, idx + 3);
+check(!detect(unsafe, 2), 'Skipped lower edge of expanded mask');
 check(palette([20, 25, 30]).hover !== palette([235, 238, 240]).hover, 'Contrast');
 
 const app = (id, wm) => ({app: {get_id: () => id}, ids: [id], classes: [id.slice(0, -8), wm]});
