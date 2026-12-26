@@ -14,8 +14,8 @@
 | [blur-my-shell](blur-my-shell) | Blur my Shell | GNOME 模糊与玻璃效果，包含 Zorin 任务栏修复和仅顶部边缘折射选项 |
 
 ```sh
-git clone https://github.com/theonegis/gnome-extentions-aggregation.git
-cd gnome-extentions-aggregation
+git clone https://github.com/theonegis/gnome-extensions.git
+cd gnome-extensions
 ```
 
 首次安装某个扩展后，如果「扩展」应用里还看不到它，先注销并重新登录，再启用。
@@ -26,9 +26,9 @@ cd gnome-extentions-aggregation
 
 | 目录 | 导入时的版本 | 原始上游 |
 | --- | --- | --- |
-| [search-light](search-light/README.md) | [be0b46a](https://github.com/theonegis/search-light/commit/be0b46a761d7ed30493cc99794d31565d6353785) | [icedman/search-light](https://github.com/icedman/search-light) |
-| [rounded-window-corners](rounded-window-corners/README.md) | [8fde683](https://github.com/theonegis/rounded-window-corners/commit/8fde68372c8304948939b101b6f502fcd958a0bd) | [yilozt/rounded-window-corners](https://github.com/yilozt/rounded-window-corners) |
-| [blur-my-shell](blur-my-shell/README.md) | [6b3214f](https://github.com/theonegis/blur-my-shell/commit/6b3214fd86ee5e604b9749bbad5668242a0d774b) | [aunetx/blur-my-shell](https://github.com/aunetx/blur-my-shell) |
+| [search-light](search-light/README.md) | [be0b46a](https://github.com/theonegis/gnome-extensions/tree/72da7d7f2dfd83ace9ecbbf51fe0f04fa18ef875) | [icedman/search-light](https://github.com/icedman/search-light) |
+| [rounded-window-corners](rounded-window-corners/README.md) | [8fde683](https://github.com/theonegis/gnome-extensions/tree/6f56d4473c157eb1d1860af88bf222340474c14d) | [yilozt/rounded-window-corners](https://github.com/yilozt/rounded-window-corners) |
+| [blur-my-shell](blur-my-shell/README.md) | [6b3214f](https://github.com/theonegis/gnome-extensions/tree/fba5985370309f21f7f66c6b9fcc82d50979991b) | [aunetx/blur-my-shell](https://github.com/aunetx/blur-my-shell) |
 
 从仓库根目录执行以下命令可分别构建三个扩展。需要 Make、GLib 编译工具、gettext、GNOME 扩展命令行工具和 Node.js / npm。这些命令不会把扩展安装到当前桌面。
 

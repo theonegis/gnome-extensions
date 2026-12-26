@@ -59,8 +59,8 @@ It will install extensions to `~/.local/share/gnome-shell/extensions`,
 need to install `yarn`, Node.js and `gettext`
 
 ```bash
-git clone https://github.com/theonegis/rounded-window-corners
-cd rounded-window-corners
+git clone https://github.com/theonegis/gnome-extensions.git
+cd gnome-extensions/rounded-window-corners
 yarn install && yarn ext:install
 ```
 

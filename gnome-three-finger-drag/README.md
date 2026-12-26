@@ -38,8 +38,8 @@ this shim and use the real setting instead.
 ## Install
 
 ```sh
-git clone https://github.com/theonegis/gnome-extentions-aggregation.git
-cd gnome-extentions-aggregation/gnome-three-finger-drag
+git clone https://github.com/theonegis/gnome-extensions.git
+cd gnome-extensions/gnome-three-finger-drag
 ./install.sh
 ```
 

@@ -21,8 +21,8 @@ GNOME Shell 46–51 扩展：按方向快捷键，将鼠标光标移到相邻屏
 Fedora 开发环境通常已包含这些组件。
 
 ```sh
-git clone https://github.com/theonegis/gnome-extentions-aggregation.git
-cd gnome-extentions-aggregation/gnome-move-cursor-among-monitors
+git clone https://github.com/theonegis/gnome-extensions.git
+cd gnome-extensions/gnome-move-cursor-among-monitors
 make install
 ```
 
