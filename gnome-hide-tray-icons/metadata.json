@@ -1,6 +1,6 @@
 {
     "uuid": "hide-tray-icons@tanzhenyu",
-    "name": "Hide Tray Icons",
+    "name": "Tray Icon Manager",
     "description": "Hide and reorder tray icons by app. New apps appear on the left, and existing apps keep their positions across logins.",
     "shell-version": [
         "45",

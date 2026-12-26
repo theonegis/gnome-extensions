@@ -1,4 +1,4 @@
-// Hide Tray Icons — selectively hide AppIndicator / legacy tray icons.
+// Tray Icon Manager — selectively hide AppIndicator / legacy tray icons.
 //
 // AppIndicator owns the button's visible flag (ready, status, reset). Hide
 // its panel container instead. Never remove, reparent or replace the button.

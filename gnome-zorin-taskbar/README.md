@@ -1,4 +1,4 @@
-# Taskbar (Custom)
+# Gnome Taskbar
 
 基于 Zorin OS 的 `gnome-shell-extension-zorin-taskbar` 74.2.2（扩展版本 74）维护的用户版。扩展标识为 `zorin-taskbar@tanzhenyu`，与系统版使用同一套 GSettings 键，沿用现有的固定应用、布局、尺寸和主题设置。两版的设置改动会互相影响。
 
@@ -7,7 +7,7 @@
 在本目录执行 `make install`。需要 GNOME Shell、`gnome-extensions`、`glib-compile-schemas` 和 `zip`。只打包时使用 `make pack`，安装包位于 `dist/`。
 
 1. 首次安装后注销并重新登录，让 GNOME 识别新扩展。
-2. 打开「扩展」，先关闭系统版 **Zorin Taskbar**，再开启用户版 **Taskbar (Custom)**。
+2. 打开「扩展」，先关闭系统版 **Zorin Taskbar**，再开启用户版 **Gnome Taskbar**。
 3. 恢复系统版时，先关闭用户版，再开启系统版。请勿同时启用两个任务栏。
 
 ## 改动

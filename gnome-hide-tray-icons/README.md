@@ -1,4 +1,4 @@
-# Hide Tray Icons
+# Tray Icon Manager
 
 在 GNOME 顶栏按应用隐藏和排列托盘图标。适用于 Zorin AppIndicator，目标版本覆盖 GNOME Shell 46–51，保留原有的 45 版本声明。已在 GNOME Shell 46 上测试。
 

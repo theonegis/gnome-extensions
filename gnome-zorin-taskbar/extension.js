@@ -67,7 +67,7 @@ export default class ZorinTaskbarExtension extends Extension {
       global.settings.get_strv('enabled-extensions').includes(SYSTEM_TASKBAR_UUID) &&
       !global.settings.get_strv('disabled-extensions').includes(SYSTEM_TASKBAR_UUID)
     if (global.zorinTaskbar || stockEnabled)
-      throw new Error('Disable Zorin Taskbar before enabling Taskbar (Custom).')
+      throw new Error('Disable Zorin Taskbar before enabling Gnome Taskbar.')
 
     this._alreadyEnabled = true
     return this._enable()

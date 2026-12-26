@@ -1,4 +1,4 @@
-// Hide Tray Icons preferences. Display installed apps, but match rules
+// Tray Icon Manager preferences. Display installed apps, but match rules
 // against the original tray identifiers used by the shell extension.
 
 import Adw from 'gi://Adw';

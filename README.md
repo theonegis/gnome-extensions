@@ -4,12 +4,12 @@
 
 | 目录 | 名称 | 作用 |
 | --- | --- | --- |
-| [gnome-hide-tray-icons](gnome-hide-tray-icons) | Hide Tray Icons | 按应用隐藏顶栏托盘图标，设置页只列出已安装且曾显示托盘图标的应用 |
+| [gnome-hide-tray-icons](gnome-hide-tray-icons) | Tray Icon Manager | 按应用隐藏顶栏托盘图标，设置页只列出已安装且曾显示托盘图标的应用 |
 | [gnome-move-cursor-among-monitors](gnome-move-cursor-among-monitors) | Move Cursor Among Monitors | 用方向快捷键把光标移到相邻屏幕中心 |
 | [gnome-three-finger-drag](gnome-three-finger-drag) | Three Finger Drag | 打开 libinput 原生三指拖拽（vendored [enable-3fg-drag](https://github.com/joaodriessen/enable-3fg-drag)） |
 | [gnome-topbar-running-apps](gnome-topbar-running-apps) | Topbar Running Apps Indicator | 在顶栏显示正在运行的应用图标，点击切换到对应应用 |
 | [gnome-unified-window-buttons](gnome-unified-window-buttons) | Unified Window Buttons | 在 Wayland 下按应用统一自绘窗口按钮的图标、间距和悬停圆形背景，保留原有标题栏 |
-| [gnome-zorin-taskbar](gnome-zorin-taskbar) | Taskbar (Custom) | 基于 Zorin Taskbar 的用户版，修复启动时顶栏闪现，缩小图标悬停背景 |
+| [gnome-zorin-taskbar](gnome-zorin-taskbar) | Gnome Taskbar | 基于 Zorin Taskbar 的用户版，修复启动时顶栏闪现，缩小图标悬停背景 |
 | [search-light](search-light) | Search Light | Spotlight 搜索、文件查找与计算器 |
 | [rounded-window-corners](rounded-window-corners) | Rounded Window Corners | 窗口圆角与阴影，保留 Search Light 自带的圆角 |
 | [blur-my-shell](blur-my-shell) | Blur my Shell | GNOME 模糊与玻璃效果，包含 Zorin 任务栏修复和仅顶部边缘折射选项 |

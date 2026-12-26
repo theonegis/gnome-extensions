@@ -307,16 +307,39 @@
      const hasEffect = effect && windowInfo;
 --- a/manager/utils.js
 +++ b/manager/utils.js
-@@ -16,6 +16,8 @@
+@@ -10,14 +10,29 @@
+ /**
+  * Get the actor that rounded corners should be applied to.
+  * In Wayland, the effect is applied to WindowActor, but in X11, it is applied
+- * to WindowActor.first_child.
++ * to the surface holding the window texture.
+  *
+  * @param actor - The window actor to unwrap.
   * @returns The correct actor that the effect should be applied to.
   */
  export function unwrapActor(actor) {
 +    if (!actor?.metaWindow)
 +        return null;
      const type = actor.metaWindow.get_client_type();
-     return type === Meta.WindowClientType.X11 ? actor.get_first_child() : actor;
+-    return type === Meta.WindowClientType.X11 ? actor.get_first_child() : actor;
++    if (type !== Meta.WindowClientType.X11)
++        return actor;
++
++    // Blur my Shell prepends a background, while titlebar overlays append
++    // controls. Resolve the X11 surface independently of their stacking order.
++    const texture = actor.get_texture();
++    const children = actor.get_children();
++    if (texture) {
++        const surface = children.find(child => child.get_content() === texture);
++        if (surface)
++            return surface;
++    }
++    return children.find(child => child.get_content() instanceof Meta.ShapedTexture)
++        ?? children.find(child => !(child instanceof St.Widget)) ?? null;
  }
-@@ -45,11 +47,7 @@
+ /**
+  * Get the correct rounded corner setting for a window (custom settings if a
+@@ -45,11 +60,7 @@
   * @returns The corresponding Clutter.Effect object.
   */
  export function getRoundedCornersEffect(actor) {
@@ -329,7 +352,7 @@
  }
  /**
   * Get the scaling factor of a window.
-@@ -60,7 +58,7 @@
+@@ -60,7 +71,7 @@
  export function windowScaleFactor(win) {
      // When fractional scaling is enabled, always return 1
      const features = Gio.Settings.new('org.gnome.mutter').get_strv('experimental-features');
@@ -338,7 +361,7 @@
          features.includes('scale-monitor-framebuffer')) {
          return 1;
      }
-@@ -100,6 +98,20 @@
+@@ -100,6 +111,20 @@
   * @returns The content offsets of the window (x, y, width, height).
   */
  export function computeWindowContentsOffset(window) {
@@ -359,7 +382,7 @@
      const bufferRect = window.get_buffer_rect();
      const frameRect = window.get_frame_rect();
      return [
-@@ -167,6 +179,11 @@
+@@ -167,6 +192,11 @@
   * @returns Whether the window should have rounded corners.
   */
  export function shouldEnableEffect(win) {

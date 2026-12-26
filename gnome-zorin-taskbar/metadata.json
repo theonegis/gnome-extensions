@@ -1,7 +1,7 @@
 {
   "extension-id": "zorin-taskbar-custom",
   "uuid": "zorin-taskbar@tanzhenyu",
-  "name": "Taskbar (Custom)",
+  "name": "Gnome Taskbar",
   "description": "User edition of Zorin Taskbar with a startup fix for the GNOME top bar and background blur. Disable the system Zorin Taskbar before enabling.",
   "shell-version": [
     "46",
