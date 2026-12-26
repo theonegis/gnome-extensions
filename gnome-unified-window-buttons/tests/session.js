@@ -81,9 +81,29 @@ export default class SmokeTest extends Extension {
         check(!global.get_window_actors().includes(actor), 'Close');
         check(!ext.stateObj._bindings.has(actor), 'Cleanup');
 
+        const layered = launch('--layered');
+        await wait(1900);
+        const childWindow = find();
+        check(childWindow, 'Layered test window missing');
+        const panel = ext.stateObj._bindings.get(childWindow)?.buttons?.root;
+        check(panel, 'Buttons on a separate title surface not detected');
+        const frame = childWindow.meta_window.get_frame_rect();
+        const [left, top] = panel.get_transformed_position();
+        check(left === frame.x + frame.width - 133 && top === frame.y,
+            'Subsurface offset was applied to window coordinates');
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), left + 72, top + 20);
+        await wait(250);
+        check(ext.stateObj._bindings.get(childWindow)?.buttons?.index === 1,
+            'Incorrect hover on a separate surface');
+        layered.force_exit();
+        await wait(500);
+
         const native = launch('--native');
-        await wait(1300);
-        check(find() && !ext.stateObj._bindings.get(find())?.buttons, 'GTK title bar changed');
+        for (let i = 0; i < 30 && !find(); i++)
+            await wait(100);
+        check(find(), 'Native test window missing');
+        await wait(1500);
+        check(!ext.stateObj._bindings.get(find())?.buttons, 'GTK title bar changed');
         native.force_exit();
         console.log('UWB done');
     }

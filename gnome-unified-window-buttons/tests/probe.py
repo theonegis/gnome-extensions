@@ -2,6 +2,7 @@
 import signal
 import sys
 
+import cairo
 import gi
 from gi.repository import GLib
 
@@ -42,10 +43,37 @@ def recolor():
 
 
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, recolor)
-area.connect('draw', draw)
+if '--layered' not in sys.argv:
+    area.connect('draw', draw)
 area.connect('button-press-event', lambda a, e: print('UWB native click', flush=True))
 window.connect('destroy', Gtk.main_quit)
 window.add(area)
 window.show_all()
+
+if '--layered' in sys.argv:
+    # Only this Wayland subsurface carries glyphs. The main surface is blank.
+    attributes = Gdk.WindowAttr()
+    attributes.window_type = Gdk.WindowType.SUBSURFACE
+    attributes.wclass = Gdk.WindowWindowClass.INPUT_OUTPUT
+    attributes.width, attributes.height = 240, 40
+    attributes.x, attributes.y = 560, 0
+    header = Gdk.Window.new(None, attributes,
+                            Gdk.WindowAttributesType.X | Gdk.WindowAttributesType.Y)
+    header.set_transient_for(window.get_window())
+    header.show()
+
+    def paint_header():
+        region = cairo.Region(cairo.RectangleInt(0, 0, 240, 40))
+        context = header.begin_draw_frame(region)
+        cr = context.get_cairo_context()
+        cr.translate(-560, 0)
+        draw(area, cr)
+        header.end_draw_frame(context)
+        header.invalidate_rect(None, False)
+        area.queue_draw()
+        return False
+
+    GLib.timeout_add(200, paint_header)
+
 GLib.timeout_add_seconds(22, Gtk.main_quit)
 Gtk.main()

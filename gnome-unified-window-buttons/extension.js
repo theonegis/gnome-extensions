@@ -9,8 +9,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {relativeRect, titleSource} from './surfaces.js';
 import {installedApps, Selection} from './apps.js';
-import {detect, SCAN_WIDTH, SCAN_HEIGHT, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
+import {detect, PITCH, DIAMETER, ICON_SIZE, palette} from './controls.js';
 
 function eligible(win) {
     if (!win || win.decorated !== false || win.get_window_type() !== Meta.WindowType.NORMAL ||
@@ -30,8 +31,50 @@ function cancel(id) {
     return 0;
 }
 
-// The only data read is a small title-bar rectangle in the client's own
-// texture. No stage screenshot, cursor, files or persistent pixel caches.
+function plane(content) {
+    const multi = content?.get_texture();
+    return multi?.get_n_planes() === 1 ? multi.get_plane(0) : null;
+}
+
+function stageRect(actor) {
+    const [x, y] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    return {x, y, width, height};
+}
+
+function windowLayers(actor, buffer) {
+    const primary = actor.get_texture();
+    const full = {x: 0, y: 0, width: buffer.width, height: buffer.height};
+    const surfaces = [];
+    function collect(parent) {
+        for (const child of parent.get_children()) {
+            // Ignore the extension's own controls and any other shell widgets.
+            if (child instanceof St.Widget || !child.mapped || !child.opacity)
+                continue;
+            const content = child.get_content();
+            if (content instanceof Meta.ShapedTexture)
+                surfaces.push({child, content});
+            collect(child);
+        }
+    }
+    if (actor.meta_window.get_client_type() === Meta.WindowClientType.WAYLAND)
+        collect(actor);
+
+    // Preserve the original Mutter buffer mapping for ordinary windows,
+    // XWayland, and compositors that don't expose a subsurface tree.
+    if (!surfaces.length || (surfaces.length === 1 && surfaces[0].content === primary))
+        return [{rect: full, texture: plane(primary)}];
+
+    const window = stageRect(actor);
+    if (!window.width || !window.height)
+        return [];
+    return surfaces.map(({child, content}) => ({
+        rect: relativeRect(stageRect(child), window, buffer),
+        texture: plane(content),
+    }));
+}
+
+// Only read the title-bar region from the selected client's own texture.
 async function readControls(actor, win) {
     const frame = win.get_frame_rect();
     const buffer = win.get_buffer_rect();
@@ -40,29 +83,16 @@ async function readControls(actor, win) {
         !buffer.width || !buffer.height || !actor.width)
         return null;
 
-    const multi = actor.get_texture()?.get_texture();
-    if (!multi || multi.get_n_planes() !== 1)
+    const source = titleSource(windowLayers(actor, buffer), frame, buffer, themeScale);
+    if (!source)
         return null;
-    const texture = multi.get_plane(0);
-    const sx = texture.get_width() / buffer.width;
-    const sy = texture.get_height() / buffer.height;
-    const scale = sx * themeScale;
-    if (scale < 0.7 || scale > 4 || Math.abs(sx - sy) > 0.05)
-        return null;
-    const end = Math.round((frame.x - buffer.x + frame.width) * sx);
-    const top = Math.round((frame.y - buffer.y) * sy);
-    const width = Math.ceil(SCAN_WIDTH * scale);
-    const height = Math.ceil(SCAN_HEIGHT * scale);
-    if (end < width || top < 0 || end > texture.get_width() ||
-        top + height > texture.get_height())
-        return null;
-
+    const {texture, x, y, width, height, geometry} = source;
     const stream = Gio.MemoryOutputStream.new_resizable();
     try {
         const pixbuf = await Shell.Screenshot.composite_to_stream(
-            texture, end - width, top, width, height, 1, null, 0, 0, 1, stream);
-        const layout = detect(pixbuf, scale);
-        return layout ? {layout, sx, sy, scale, themeScale, end, top, buffer} : null;
+            texture, x, y, width, height, 1, null, 0, 0, 1, stream);
+        const layout = detect(pixbuf, geometry.scale);
+        return layout ? {layout, ...geometry} : null;
     } finally {
         stream.close(null);
     }

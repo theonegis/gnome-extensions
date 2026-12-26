@@ -27,6 +27,6 @@ gsettings set org.gnome.desktop.interface scaling-factor 1
 gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:minimize,maximize,close'
 timeout -k 2 32 dbus-run-session -- gnome-shell --wayland --headless --no-x11 --sm-disable \
     --virtual-monitor 1440x900 --mode=user > "$tmp/shell.log" 2>&1 || tail -20 "$tmp/shell.log"
-grep -E 'UWB|Unified Window|JS ERROR|Clutter-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log"
+grep -E 'UWB|Unified Window|Traceback|Gdk-CRITICAL|JS ERROR|Clutter-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log"
 grep -q 'UWB done' "$tmp/shell.log"
-! grep -Eq 'UWB FAIL|UWB native click|JS ERROR|Clutter-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log"
+! grep -Eq 'UWB FAIL|UWB native click|Traceback|Gdk-CRITICAL|JS ERROR|Clutter-CRITICAL|Gjs-CRITICAL' "$tmp/shell.log"
